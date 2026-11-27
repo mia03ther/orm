@@ -61,7 +61,7 @@ export type Expression<T extends ScopeField> = QueryOperationReturn & {
   buildAst(): AstExpression;
 };
 
-export type CodecIdsWithTrait<
+type CodecIdsWithTrait<
   CT extends Record<string, { readonly input: unknown }>,
   RequiredTraits extends readonly string[],
 > = {

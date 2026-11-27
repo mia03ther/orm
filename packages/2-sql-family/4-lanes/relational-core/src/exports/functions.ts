@@ -9,9 +9,6 @@ export {
 } from '../functions';
 export {
   type NumericOperation,
-  type NumericOperationEntry,
-  type OperationImpl,
-  type SqlFamilyQueryOperationEntry,
   type SqlFamilyQueryOperationTypes,
   type SqlFamilyQueryOperationTypesForCodecs,
   sqlFamilyQueryOperations,
