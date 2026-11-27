@@ -8,6 +8,7 @@ export {
   type SubqueryMarker,
 } from '../functions';
 export {
+  type CodecValueTypes,
   type NumericOperation,
   type SqlFamilyQueryOperationTypes,
   type SqlFamilyQueryOperationTypesForCodecs,
