@@ -9,6 +9,7 @@ export {
 } from '../functions';
 export {
   type CodecValueTypes,
+  type NumericMethod,
   type NumericOperation,
   type NumericOperationEntry,
   numericOperationEntry,
