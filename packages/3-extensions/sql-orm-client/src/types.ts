@@ -2960,6 +2960,14 @@ export type MutationCreateInputWithRelations<
 > = NestedCreateInput<TContract, ModelName, NsId> &
   AtLeastOne<RelationMutationFields<TContract, ModelName, 'create', NsId>>;
 
+type UpdateRelationFields<
+  TContract extends Contract<SqlStorage>,
+  ModelName extends string,
+  NsId extends string = never,
+> = [RelationNames<TContract, ModelName, ConcreteNsId<NsId>>] extends [never]
+  ? unknown
+  : RelationMutationFields<TContract, ModelName, 'update', NsId>;
+
 export type MutationUpdateInput<
   TContract extends Contract<SqlStorage>,
   ModelName extends string,
@@ -2967,7 +2975,7 @@ export type MutationUpdateInput<
 > = ClosedWhenEmpty<
   Partial<DefaultModelInputRow<TContract, ModelName, NsId>> &
     WithoutDiscriminator<TContract, ModelName, NsId> &
-    RelationMutationFields<TContract, ModelName, 'update', NsId>
+    UpdateRelationFields<TContract, ModelName, NsId>
 >;
 
 export type MutationUpdateValues<
@@ -2977,7 +2985,7 @@ export type MutationUpdateValues<
 > = ClosedWhenEmpty<
   ScalarValueFields<TContract, ModelName, NsId> &
     WithoutDiscriminator<TContract, ModelName, NsId> &
-    RelationMutationFields<TContract, ModelName, 'update', NsId>
+    UpdateRelationFields<TContract, ModelName, NsId>
 >;
 
 export type ExactMutationUpdateValues<

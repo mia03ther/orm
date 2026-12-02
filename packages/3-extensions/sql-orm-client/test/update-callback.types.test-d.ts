@@ -20,11 +20,17 @@ type TwoEnumsContract = ContractWithTypeMaps<
 type Mutator<
   M extends 'Post' | 'User',
   R extends keyof MutationUpdateInput<TestContract, M, 'public'>,
-> = Parameters<NonNullable<MutationUpdateInput<TestContract, M, 'public'>[R]>>[0];
+> =
+  NonNullable<MutationUpdateInput<TestContract, M, 'public'>[R]> extends (
+    mutator: infer P,
+  ) => unknown
+    ? P
+    : never;
 
 declare const posts: Collection<TestContract, 'Post'>;
 declare const users: Collection<TestContract, 'User'>;
 declare const twoEnums: Collection<TwoEnumsContract, 'User'>;
+declare const comments: Collection<TestContract, 'Comment'>;
 
 const matching = posts.where({ id: 1 });
 const objectForm = matching.update({ title: 'Draft' });
@@ -135,5 +141,35 @@ describe('update with a callback', () => {
   test('refuses a relation value that is not a callback', () => {
     // @ts-expect-error comments takes a mutator callback
     matching.update(() => ({ comments: 1 }));
+  });
+});
+
+describe('update with a callback on a model without relations', () => {
+  const comment = comments.where({ id: 1 });
+
+  test('returns what the object form returns', () => {
+    expectTypeOf(comment.update((c) => ({ body: c.body }))).toEqualTypeOf(
+      comment.update({ body: 'Hi' }),
+    );
+  });
+
+  test('refuses an unknown key', () => {
+    // @ts-expect-error nope is not a field of Comment
+    comment.update(() => ({ nope: 1 }));
+  });
+
+  test('refuses a wrong plain value', () => {
+    // @ts-expect-error body takes a string
+    comment.update(() => ({ body: 1 }));
+  });
+
+  test('refuses a column of another codec', () => {
+    // @ts-expect-error postId is an int4 column, body is text
+    comment.update((c) => ({ body: c.postId }));
+  });
+
+  test('refuses a callback that returns no object', () => {
+    // @ts-expect-error the callback returns a number
+    comment.update(() => 5);
   });
 });
