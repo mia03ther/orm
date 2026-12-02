@@ -156,7 +156,7 @@ await db.User.where({ id: 1 }).update((u) => ({
 }));
 ```
 
-The assignments are sent in the order the callback returns them, followed by the model's update defaults. In `update`, a relation callback that sets the record's foreign key adds that assignment to the same `UPDATE`: a to-one `connect` or `create` after the update defaults, a to-one `disconnect()`, which sets it to `null`, before them. An update default is a value the contract generates for a field on update, such as a field declared with `@onUpdate(now())` in PSL, or `.onUpdate(gen.now())` in a TypeScript contract; it is generated only for the fields the update does not set. How the assignments are evaluated is up to the database.
+The assignments are sent in the order the callback returns them, followed by the model's update defaults. In `update`, a to-one `connect` or `create` adds the foreign key it sets to the same `UPDATE`, after the update defaults, a to-one `disconnect()` without criteria adds its `null` before them, and a `disconnect` with criteria sets the foreign key in a second `UPDATE` after the first. An update default is a value the contract generates for a field on update, such as a field declared with `@onUpdate(now())` in PSL, or `.onUpdate(gen.now())` in a TypeScript contract; it is generated only for the fields the update does not set. How the assignments are evaluated is up to the database.
 
 The model's fields and the results of `fns` are expressions. A returned expression becomes SQL; every other value is bound as a parameter. Pass an expression through the callback form: the object form's type refuses one. A value in the returned object can be:
 
