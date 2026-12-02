@@ -173,6 +173,7 @@ import {
   type DefaultCollectionTypeState,
   type DefaultModelRow,
   type DiscriminatorValues,
+  type ExactMutationUpdateValues,
   type ExactUpdateValues,
   emptyGroupPagingState,
   emptyState,
@@ -2413,13 +2414,25 @@ export class CollectionBase<
    * Accepts an optional `configure` callback that receives a
    * `MetaBuilder<'write'>` for attaching typed annotations to the call, including when the input contains relation callbacks.
    */
-  async update<Self extends HasWhere>(
+  async update<Self extends HasWhere, Values>(
     this: Self,
-    data: MutationUpdateInput<TContract, ModelName, State['nsId']>,
+    data:
+      | MutationUpdateInput<TContract, ModelName, State['nsId']>
+      | ((
+          model: VariantAwareModelAccessor<
+            TContract,
+            ModelName,
+            State['variantValue'],
+            State['nsId']
+          >,
+          tools: ModelCallbackTools<TContract, ModelName, State['nsId']>,
+        ) => ExactMutationUpdateValues<Values, TContract, ModelName, State['nsId']>),
     configure?: (meta: MetaBuilder<'write'>) => void,
   ): Promise<CollectionRowOf<Self & HasRow<CollectionRowOf<this>>> | null>;
   async update(
-    data: MutationUpdateInput<TContract, ModelName, State['nsId']>,
+    data:
+      | MutationUpdateInput<TContract, ModelName, State['nsId']>
+      | UpdateCallback<TContract, ModelName, State['variantValue'], State['nsId']>,
     configure?: (meta: MetaBuilder<'write'>) => void,
   ): Promise<unknown> {
     assertLockCompatible(this.state, 'mutation');
@@ -2433,12 +2446,14 @@ export class CollectionBase<
 
   async #update(
     queryable: CollectionQueryable,
-    data: MutationUpdateInput<TContract, ModelName, State['nsId']>,
+    data:
+      | MutationUpdateInput<TContract, ModelName, State['nsId']>
+      | UpdateCallback<TContract, ModelName, State['variantValue'], State['nsId']>,
   ): Promise<Row | null> {
     const input = blindCast<
       MutationUpdateInput<Contract<SqlStorage>, string>,
       'update input is a model-field record whose relation fields are callbacks'
-    >(data);
+    >(this.#updateData(data));
     const parsed = parseMutationInput(
       this.contract,
       this.namespaceId,
@@ -2518,6 +2533,7 @@ export class CollectionBase<
   #updateData(
     data:
       | ScalarUpdateInput<TContract, ModelName, State['nsId']>
+      | MutationUpdateInput<TContract, ModelName, State['nsId']>
       | UpdateCallback<TContract, ModelName, State['variantValue'], State['nsId']>,
   ): Readonly<Record<string, unknown>> {
     if (typeof data !== 'function') {

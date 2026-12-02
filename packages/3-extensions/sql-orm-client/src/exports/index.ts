@@ -76,6 +76,7 @@ export type {
   ModelCallbackTools,
   ModelIndexReferences,
   MutationUpdateInput,
+  MutationUpdateValues,
   NumericFieldNames,
   Orderable,
   OrderableFieldNames,

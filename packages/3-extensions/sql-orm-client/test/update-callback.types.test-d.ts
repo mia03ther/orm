@@ -1,0 +1,139 @@
+import type {
+  ContractWithTypeMaps,
+  ExtractCodecTypes,
+  TypeMapsPhantomKey,
+} from '@internal/sql-contract/types';
+import { describe, expectTypeOf, test } from 'vitest';
+import type { Collection } from '../src/collection';
+import type { Filtered, MutationUpdateInput } from '../src/exports/index';
+import type { ModelCallbackTools, VariantAwareModelAccessor } from '../src/types';
+import type { TestContract } from './helpers';
+
+type TwoEnumsContract = ContractWithTypeMaps<
+  Omit<TestContract, TypeMapsPhantomKey>,
+  {
+    codecTypes: ExtractCodecTypes<TestContract>;
+    fieldInputTypes: { public: { User: { name: 'a' | 'b'; email: 'x' | 'y' } } };
+  }
+>;
+
+type Mutator<
+  M extends 'Post' | 'User',
+  R extends keyof MutationUpdateInput<TestContract, M, 'public'>,
+> = Parameters<NonNullable<MutationUpdateInput<TestContract, M, 'public'>[R]>>[0];
+
+declare const posts: Collection<TestContract, 'Post'>;
+declare const users: Collection<TestContract, 'User'>;
+declare const twoEnums: Collection<TwoEnumsContract, 'User'>;
+
+const matching = posts.where({ id: 1 });
+const objectForm = matching.update({ title: 'Draft' });
+
+describe('update with a callback', () => {
+  test('types the model and the tools as updateAll does', () => {
+    matching.update((model, tools) => {
+      expectTypeOf(model).toEqualTypeOf<
+        VariantAwareModelAccessor<TestContract, 'Post', undefined, 'public'>
+      >();
+      expectTypeOf(tools).toEqualTypeOf<ModelCallbackTools<TestContract, 'Post', 'public'>>();
+      return {};
+    });
+  });
+
+  test('returns what the object form returns, after select and include too', () => {
+    expectTypeOf(objectForm).not.toBeAny();
+    expectTypeOf(
+      matching.update((p, { fns }) => ({
+        title: 'Draft',
+        userId: p.views,
+        views: fns.raw`${p.views} + 1`.returns('pg/int4@1'),
+      })),
+    ).toEqualTypeOf(objectForm);
+    const selected = matching.select('id', 'title');
+    expectTypeOf(selected.update((p) => ({ title: p.title }))).toEqualTypeOf(
+      selected.update({ title: 'Draft' }),
+    );
+    const included = matching.include('author');
+    expectTypeOf(included.update((p) => ({ title: p.title }))).toEqualTypeOf(
+      included.update({ title: 'Draft' }),
+    );
+  });
+
+  test('takes an empty object and a block body', () => {
+    expectTypeOf(matching.update(() => ({}))).toEqualTypeOf(objectForm);
+    expectTypeOf(
+      matching.update((p) => {
+        return { title: p.title };
+      }),
+    ).toEqualTypeOf(objectForm);
+  });
+
+  test('gives a relation callback the mutator of the object form, beside scalar values or alone', () => {
+    matching.update((p) => ({
+      title: p.title,
+      comments: (comments) => {
+        expectTypeOf(comments).not.toBeAny();
+        expectTypeOf(comments).toEqualTypeOf<Mutator<'Post', 'comments'>>();
+        return comments.create([{ id: 1, body: 'First' }]);
+      },
+    }));
+    matching.update(() => ({
+      author: (author) => {
+        expectTypeOf(author).not.toBeAny();
+        expectTypeOf(author).toEqualTypeOf<Mutator<'Post', 'author'>>();
+        return author.connect({ id: 1 });
+      },
+    }));
+    users.where({ id: 1 }).update((u) => ({
+      name: u.email,
+      profile: (profile) => {
+        expectTypeOf(profile).not.toBeAny();
+        expectTypeOf(profile).toEqualTypeOf<Mutator<'User', 'profile'>>();
+        return profile.create({ id: 1, bio: 'Hi' });
+      },
+    }));
+  });
+
+  test('takes the values of a generic helper typed with MutationUpdateInput', () => {
+    const write = <M extends 'Post' | 'User'>(
+      collection: Filtered<Collection<TestContract, M>>,
+      data: MutationUpdateInput<TestContract, M>,
+    ) => collection.update(data);
+    write(matching, { title: 'Draft' });
+  });
+
+  test('refuses a column of another codec', () => {
+    // @ts-expect-error id is an int4 column, name is text
+    twoEnums.where({ id: 1 }).update((u) => ({ name: u.id }));
+  });
+
+  test('refuses a nullable expression for a non-null field', () => {
+    // @ts-expect-error invitedById is nullable, id is not
+    twoEnums.where({ id: 1 }).update((u) => ({ id: u.invitedById }));
+  });
+
+  test('refuses a column with other values', () => {
+    // @ts-expect-error the email values are not name values
+    twoEnums.where({ id: 1 }).update((u) => ({ name: u.email }));
+  });
+
+  test('refuses an unknown key alone', () => {
+    // @ts-expect-error nope is not a field of Post
+    matching.update(() => ({ nope: 1 }));
+  });
+
+  test('refuses an unknown key beside a valid field', () => {
+    // @ts-expect-error nope is not a field of Post
+    matching.update((p) => ({ title: p.title, nope: 1 }));
+  });
+
+  test('refuses an unknown key beside a relation callback', () => {
+    // @ts-expect-error nope is not a field of Post
+    matching.update(() => ({ comments: (c) => c.create([{ id: 1, body: 'x' }]), nope: 1 }));
+  });
+
+  test('refuses a relation value that is not a callback', () => {
+    // @ts-expect-error comments takes a mutator callback
+    matching.update(() => ({ comments: 1 }));
+  });
+});

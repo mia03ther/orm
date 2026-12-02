@@ -1892,20 +1892,26 @@ export type ScalarUpdateInput<
     WithoutDiscriminator<TContract, ModelName, NsId>
 >;
 
+type ScalarValueFields<
+  TContract extends Contract<SqlStorage>,
+  ModelName extends string,
+  NsId extends string = never,
+> = {
+  [K in keyof FieldsOf<TContract, ModelName, NsId> & string]?:
+    | FieldInputJsType<TContract, ModelName, K, NsId>
+    | Expression<{
+        codecId: FieldCodecId<TContract, ModelName, K, NsId>;
+        nullable: FieldNullable<TContract, ModelName, K, NsId> extends true ? boolean : false;
+        input?: FieldInputJsType<TContract, ModelName, K, NsId>;
+      }>;
+};
+
 export type ScalarUpdateValues<
   TContract extends Contract<SqlStorage>,
   ModelName extends string,
   NsId extends string = never,
 > = ClosedWhenEmpty<
-  {
-    [K in keyof FieldsOf<TContract, ModelName, NsId> & string]?:
-      | FieldInputJsType<TContract, ModelName, K, NsId>
-      | Expression<{
-          codecId: FieldCodecId<TContract, ModelName, K, NsId>;
-          nullable: FieldNullable<TContract, ModelName, K, NsId> extends true ? boolean : false;
-          input?: FieldInputJsType<TContract, ModelName, K, NsId>;
-        }>;
-  } & WithoutDiscriminator<TContract, ModelName, NsId>
+  ScalarValueFields<TContract, ModelName, NsId> & WithoutDiscriminator<TContract, ModelName, NsId>
 >;
 
 export type ExactUpdateValues<
@@ -2963,6 +2969,26 @@ export type MutationUpdateInput<
     WithoutDiscriminator<TContract, ModelName, NsId> &
     RelationMutationFields<TContract, ModelName, 'update', NsId>
 >;
+
+export type MutationUpdateValues<
+  TContract extends Contract<SqlStorage>,
+  ModelName extends string,
+  NsId extends string = never,
+> = ClosedWhenEmpty<
+  ScalarValueFields<TContract, ModelName, NsId> &
+    WithoutDiscriminator<TContract, ModelName, NsId> &
+    RelationMutationFields<TContract, ModelName, 'update', NsId>
+>;
+
+export type ExactMutationUpdateValues<
+  Values,
+  TContract extends Contract<SqlStorage>,
+  ModelName extends string,
+  NsId extends string = never,
+> = Values &
+  MutationUpdateValues<TContract, ModelName, NsId> & {
+    [K in Exclude<keyof Values, keyof MutationUpdateValues<TContract, ModelName, NsId>>]: never;
+  };
 
 type ModelRelations<
   TContract extends Contract<SqlStorage>,
