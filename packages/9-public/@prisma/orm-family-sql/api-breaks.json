@@ -5056,5 +5056,32 @@
     "lastRelease": "8.0.0-rc.26",
     "fingerprint": "e3b0c44298fc1c14",
     "reason": "Nothing outside its own package imported it, so it is no longer published; a callback of the query builder or the ORM receives the same functions as its `fns` argument."
+  },
+  {
+    "path": "./orm-client",
+    "export": "Collection",
+    "test": "type",
+    "kind": "break",
+    "lastRelease": "8.0.0-rc.27",
+    "fingerprint": "a58c5fed3c2f2127",
+    "reason": "`update` also takes a callback that returns the values to set and has a second type parameter, so a call that passes one explicit type argument no longer compiles, and its first parameter is now a union with a function, so a type that reads a field from it, such as `Parameters<typeof collection.update>[0]['posts']`, no longer compiles."
+  },
+  {
+    "path": "./orm-client",
+    "export": "Collection",
+    "test": "value",
+    "kind": "break",
+    "lastRelease": "8.0.0-rc.27",
+    "fingerprint": "a58c5fed3c2f2127",
+    "reason": "`update` also takes a callback that returns the values to set and has a second type parameter, so a call that passes one explicit type argument no longer compiles, and its first parameter is now a union with a function, so a type that reads a field from it, such as `Parameters<typeof collection.update>[0]['posts']`, no longer compiles."
+  },
+  {
+    "path": "./orm-client",
+    "export": "orm",
+    "test": "value",
+    "kind": "break",
+    "lastRelease": "8.0.0-rc.27",
+    "fingerprint": "fc416388cb986aea",
+    "reason": "It returns the ORM client's collections, which changed: `update` also takes a callback that returns the values to set and has a second type parameter, so a call that passes one explicit type argument no longer compiles, and its first parameter is now a union with a function, so a type that reads a field from it, such as `Parameters<typeof collection.update>[0]['posts']`, no longer compiles."
   }
 ]
