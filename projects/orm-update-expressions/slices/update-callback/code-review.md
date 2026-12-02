@@ -11,6 +11,7 @@ Maintained by the reviewer. The orchestrator writes only "Subagent IDs" and "Orc
 ## Orchestrator notes
 
 - The base of this slice is commit `7203ec41c55a4` (slice 4, pull request #31299). Diffs and the line budget are measured against it.
+- The done condition on the whole integration suite was replaced on 2026-12-02: the operator confirmed that a full local run is not wanted, and a hook refuses it. The integration files that cover the change are run on the final commit; the merge queue runs the whole suite. The scoreboard row follows the amended slice spec.
 - The Drive trace emitter is not available in this worktree (`pnpm drive:emit` is not a script here), so no trace events are written for this slice.
 
 ## Scoreboard
@@ -22,9 +23,9 @@ Maintained by the reviewer. The orchestrator writes only "Subagent IDs" and "Orc
 | On MySQL, a key column set by an expression is refused with `ORM.CAPABILITY_MISSING` before any statement | met in dispatch 2 (MySQL and MariaDB, `orm-writes.ts`) |
 | Negative type test for each listed rejection | met: all seven exist and each fails when its check is removed (codec and nullable re-checked by the reviewer) |
 | On a model without relations, negative type tests for an unknown key, a wrong plain value and a column of another codec, each failing when the change to `MutationUpdateInput` is reverted | met in round 2 (all three, and the `() => 5` test, fail with the fix reverted) |
-| No existing type test changes, other than the four port-test lines | met: `1a631b0404789` changes only the new file `update-callback.types.test-d.ts` |
-| The whole integration suite passes locally on the final commit | open |
-| At most 1,000 changed hand-written lines against `7203ec41c55a4` | on track: 636 after dispatch 2 (616 insertions, 20 deletions, at `3687ff75b5c95`) |
+| No existing type test changes, other than the four port-test lines | met: re-checked in round 4 at `ae84d0f9887b4`; `git diff --stat 7203ec41c55a4 HEAD -- '*.test-d.ts' 'test/integration/test/ports'` lists only the new `update-callback.types.test-d.ts` and the three port files (4 lines) |
+| The whole integration suite passes locally on the final commit | not the reviewer's to verify (the orchestrator runs it) |
+| At most 1,000 changed hand-written lines against `7203ec41c55a4` | on track: 765 after dispatch 3 (733 insertions, 32 deletions, without `projects/` and `api.txt`); the final count is the orchestrator's |
 
 ## Findings log
 
@@ -42,6 +43,47 @@ Maintained by the reviewer. The orchestrator writes only "Subagent IDs" and "Orc
   - On `orm<ScopeContract>().scope.Audit.where({ id: 1 })`: `update(() => ({ title: 'x' }))`, `update(() => ({ nope: 1 }))` and `update(() => ({ message: 1 }))` compile, while `update({ title: 'x' })` and `updateAll(() => ({ title: 'x' }))` are refused.
   - The type itself is correct: `const v: ExactMutationUpdateValues<{ nope: number }, ScopeContract, 'Audit', 'scope'> = { nope: 1 }` is refused. Only the union lets the callback through.
 - **Change wanted:** make a function not assignable to the object-form branch for a model without relations, and keep `MutationUpdateValues` from accepting a function for the same reason. One shape: `RelationMutationFields` gives `unknown` instead of `{}` when the model has no relation, as `WithoutDiscriminator` does for a model without a discriminator; check its other uses (`MutationCreateInput`, `AtLeastOne<…>` in `MutationCreateInputWithRelations`, `ConflictRowRelationFields`), or confine the change to `MutationUpdateInput` and `MutationUpdateValues` if that is simpler. Another shape is the implementer's choice. Add negative type tests for `update` on a model without relations (the test contract's `Tag` or `Comment`): an unknown key, a wrong plain value, a column of another codec. Each must fail when the fix is reverted. If the fix changes an existing type test, stop and report it, because the spec allows no such change.
+
+### F2 — low — the README's order of assignments leaves out what `update`'s relation callbacks add
+
+**Status: open (round 4).**
+
+- **Where:** `packages/3-extensions/sql-orm-client/README.md:152` (the paragraph "The assignments are sent in the order the callback returns them, followed by the model's update defaults"). The merge in `61c228e90f949` made the paragraph cover `update`.
+- **What is wrong:** for `update`, a relation callback can add assignments to the same `UPDATE`.
+  - A to-one `connect` or `create` sets the foreign key. `Update.execute` merges that payload after the statement's own `SET`: `{ ...this.ast.set, ...payload }` in `statement-graph/update.ts`. So the foreign key comes after the callback's values and after the update defaults.
+  - A to-one `disconnect` adds its `null` before the defaults (`withUpdateDefaults` in `statement-graph/storage-rows.ts`).
+  - The paragraph reads as the complete list. It is not false for `updateAll` and `updateAndCount`, which take no relation callback.
+- **Evidence:** round 1's mock-runtime probe A. `update((p) => ({ title, views: p.userId, author: (a) => a.connect({ id: 2 }) }))` sends `UPDATE … SET "title" = $1, "views" = "posts"."user_id", "user_id" = $2 …`. The PGlite probe sent the same statement with `RETURNING`.
+- **Change wanted:** one clause saying that for `update` the foreign keys its relation callbacks set are assignments of the same `UPDATE`, after the callback's values. Or say only that relation callbacks may add assignments. Keep "how the assignments are evaluated is up to the database".
+
+### F3 — should-fix — the upgrade fragment misstates what an object that shares no field did before
+
+**Status: open (round 4).**
+
+- **Where:** `upgrade-instructions/pending/orm-update-callback/app/instructions.md` and `…/extension/instructions.md`, section `orm-update-function-on-model-without-relations`. The first paragraph says: "`update` accepted any function and any object that shares no field with the model as its object form, and the call ran as `update({})`, changing nothing". The last paragraph has the agent tell the user "that before the upgrade it changed nothing".
+- **What is wrong:**
+  - **Functions:** the statement is right. A function has no own enumerable property, so `parseMutationInput` found nothing and the call ran as `update({})`.
+  - **Objects:** the statement is wrong. An object with a key that is not a field went into `scalarData`, and `assertModelFieldNames` (`#update` in `collection.ts`, unchanged by the slice) threw `ORM.FIELD_UNKNOWN` through `columnOfCallerField` (`collection-contract.ts:333`). Only an object whose such keys were all `undefined` ran as `update({})`.
+  - **Which objects compiled:** an object literal was already refused by the excess-property check. Only an object held in a variable, or returned from a function, compiled.
+  - **Effect:** an agent following the text would tell the user that such a call changed nothing, when it failed at run time.
+  - No edit follows from it, so it cannot change what a call writes. That is why this is should-fix, not must-fix.
+- **Change wanted, in both audience copies:**
+  - Split the two forms: a function ran as `update({})` and changed nothing; an object held in a variable, with a key that is not a field of the model, compiled and failed at run time with `ORM.FIELD_UNKNOWN`, and now does not compile.
+  - Make the report sentence match each form.
+  - Keep "do not edit, report and ask".
+
+### F4 — low — the function detection fires on every Mongo ORM `update` callback
+
+**Status: open (round 4).**
+
+- **Where:** the same two files, `detection.matches` of `orm-update-function-on-model-without-relations`: `'\.update\(\s*(?:async\s+)?(?:\([^()]*\)|[\w$]+)\s*=>'`.
+- **What is wrong:** the Mongo ORM's `update` takes `(u) => [ …operators ]`, and the pattern matches every such call. The skill asks a predicate to be tested against the nearest false positive.
+- **Evidence:** run over the repository's tracked `*.ts, *.tsx, *.mts, *.cts` files as the upgrade flow runs it (`new RegExp(pattern)`, whole file, no flags), the pattern hits 29 files.
+  - Mongo ORM: `examples/retail-store/src/data/carts.ts:31` and `orders.ts:40` (an example app), 8 test files under `packages/2-mongo-family/5-query-builders/orm/test/`, 6 under `test/integration/test/mongo/`, and the 2 composite ports under `test/integration/test/ports/prisma/functional/`.
+  - SQL query builder (not the ORM): `packages/2-sql-family/4-lanes/sql-builder/test/runtime/*.test.ts`, `test/integration/test/sql-builder/playground/mutations.test-d.ts`, the `client-takes-contract-value` migration fixtures.
+  - The rest are the SQL ORM callback tests this project added, on models with relations, and the upgrade detection test.
+  - The other patterns hit nothing in the tree. At `7203ec41c55a4`, `Parameters<[^>]*update[^>]*>\[0\]\[` hits the four port-test lines (1, 1, 2), and it does not hit `Parameters<typeof users.update>[0]` in `nested-mutations.test.ts`, which keeps compiling.
+- **Change wanted:** exclude the array form, for example by not matching when `=>` is followed by `\s*\[`. Test it against `carts.ts` and against a true positive such as `.update(() => ({ name: 'x' }))`. The SQL builder's form cannot be told apart by text. The body may say that the agent checks the call is on an ORM collection of a model without relations before it reports.
 
 ## Round notes
 
@@ -194,3 +236,96 @@ No source change. 183 insertions and 1 deletion against `ac8d6e91a5a7e`, and 636
 **For the orchestrator.** None new. Round 2's items stand for dispatch 3: the TS2344 note in "API changes" and the upgrade fragment, and the JSDoc of `update` and `updateAll`.
 
 **Verdict for dispatch 2:** SATISFIED. No findings.
+
+### Round 4 (dispatch 3 and slice)
+
+**Scope.** `git show 61c228e90f949 0f9f59e2a3c28 ae84d0f9887b4`:
+- the README and skill reference;
+- the upgrade fragment `upgrade-instructions/pending/orm-update-callback/` (`app`, `extension`);
+- `api.txt` and `api-breaks.json` of `@prisma/orm-family-sql`.
+
+No integration tests, builds or repo-wide typecheck were run in this round.
+
+**Checks run (they read files only).**
+- `pnpm api:check`: "all 21 lists match the build".
+- `pnpm lint:skills`: all passed.
+- `pnpm lint:doc-links`: exit 0.
+- `pnpm check:upgrade-coverage --mode pr --prev 7203ec41c55a4 --head HEAD`: exit 0.
+
+**README and skill reference, sentence by sentence.** Each sentence was checked against the code and against the tests and probes of rounds 1 to 3.
+- "Functions and indexes in callbacks" now names `update`. `#updateData` passes `#callbackTools(tables)` to the callback, the same tools `updateAll` gets. True.
+- "`update`, `updateAll` and `updateAndCount` take either an object … or a callback": true. "receives the same two arguments as a `where` callback", "runs once per call", "one `UPDATE`; the other statements … the same as for the object form": true for `update` (`#update` → `parseMutationInput` → `updateFirstGraph`; round 1 probes, round 3 tests).
+- "The callback runs before any statement is sent": true for all three. "`updateAll` and `updateAndCount` call it when the method is called …": unchanged from slice 4. "`update` calls it inside its call, and an error thrown inside it rejects the promise": true (`runOrmCall` in `orm-call.ts:124-142`; unit test "rejects with the error its callback throws, and sends no statement").
+- "When it returns no values, no `UPDATE` is sent: `updateAll` … `updateAndCount` …": still correct for the two after the merge, and the `update` case is the next paragraph. "`upsert` and the nested writes of a relation take the object form only": true; `relation-mutator.ts` was not changed.
+- New paragraph:
+  - "returns … the updated row, or `null` when no row matches": by code, the same `consumeFirstRow` as the object form. Not run by a test of this slice, as the implementer said.
+  - "relation callbacks beside the values … run after the callback has returned, and the nested writes inside them take the object form": true (`parseMutationInput` calls them after `#updateData`).
+  - "When the callback returns no values and no relation callback, `update` behaves as `update({})`: it sends no `UPDATE` and returns the matching row unchanged": true (unit test; `updateFirstGraph`'s `bare` path, which adds no update default).
+- The example is the PGlite test's call (`name: u.email`, `posts.create([{ id: 10, title: 'First', views: 0 }])`) on the test contract's `User`. It compiles there (the type test "gives a relation callback the mutator of the object form" and the integration test), and sends the `UPDATE`, then the `INSERT`, as the text says.
+- "The assignments are sent in the order the callback returns them, followed by the model's update defaults": now covers `update`, and is incomplete for its relation callbacks (F2).
+- Type-error bullets: "neither a scalar field nor a relation", "in `updateAll` and `updateAndCount`, a relation, whatever its value", "in `update`, a relation set to a value that is not a callback": true (type tests of both slices). The other bullets (`count()`, an operation as a method, the discriminator with `ORM.FIELD_IMMUTABLE`) hold for `update`. Its scalar values use the same `ScalarValueFields`, and `updateFirstGraph` → `mappedUpdateRow` refuses the discriminator.
+- Key-column paragraph: "`update` and `updateAll` refuse … with `ORM.CAPABILITY_MISSING`, and send no statement": true for `update` (unit test, live tests on MySQL and MariaDB). The definition of a key column matches `Update.checkIfCanRun`, which refuses only a column the read-back reads. The "Writes without `RETURNING`" bullet for `update` agrees.
+- The variant paragraph holds for `update` (round 1 probes: a variant's own field as a plain value is refused; a value read from the variant's table compiles and the `UPDATE` names `"features"`, which the database refuses).
+- No sentence of the README contradicts another. A search of the tracked Markdown outside `projects/` finds no other "object form only" or "only `updateAll`" sentence that leaves out `update`.
+- The skill reference's two changed sentences are true. "The values returned to `update` may sit beside relation callbacks" and "`upsert` and the nested writes inside a relation callback take the object form only" agree with the README.
+
+**Upgrade fragment.**
+- **`orm-update-one-type-argument`:** removing an explicit type argument changes no run-time behaviour. `\\.update<` hits nothing in the tree.
+- **`orm-update-first-parameter-field`:** a rewrite between two names of the same type, so types only.
+  - At `7203ec41c55a4` the first pattern hits all four port-test lines and not `Parameters<typeof users.update>[0]`, which keeps compiling.
+  - The second pattern hits nothing in the tree. It would also match a concrete `M`, where the `infer` rewrite is an equivalent type.
+- **`orm-update-function-on-model-without-relations`:**
+  - It tells the agent not to edit, to report and to ask, and it says that a call which no longer compiles must not be made to compile. No instruction can change what a call writes.
+  - The claim "ran as `update({})`, changing nothing" is right for a function and wrong for an object with a key that is not a field (F3).
+  - The detection over-reports on Mongo ORM callbacks (F4).
+  - The two forms it says it cannot detect, a function passed by name and an object, are stated.
+
+**API record.**
+- `api.txt` lists everything the slice changed in the published surface:
+  - `update`'s signature;
+  - `MutationUpdateInput` with `UpdateRelationFields`;
+  - the new `MutationUpdateValues`;
+  - `ScalarUpdateValues` through `ScalarValueFields`;
+  - the not-exported `ExactMutationUpdateValues`, `ScalarValueFields` and `UpdateRelationFields`.
+- The two `Collection` records now name `update` beside `updateAll` and `updateAndCount` and state the second type parameter. That is true.
+- The `orm` value record only gets a new fingerprint, and its reason does not mention `update`. The reason was already a list of the earlier causes of the same fingerprint. Not a finding.
+- The slice spec's "API changes" names all four changes, including the generic `Parameters<…>` case added after round 2.
+- **Whether `api:compat` needs a record for the narrower `MutationUpdateInput`:** it cannot be told by reading. The guide (`docs/Public API Compatibility.md`, "not compared") says a type parameter without a default is filled with `never`, and a type that then evaluates to `never` is "not compared". `MutationUpdateInput<never, never>` goes through `ClosedWhenEmpty`, `DefaultModelInputRow` and `RelationNames` of `never`. Whether that is `never`, an object type, or a generic alias left "undecided (structural)" depends on TypeScript's evaluation, which I did not run. No record for `MutationUpdateInput` exists in `api-breaks.json`. CI's `API compatibility` job will decide; if it reports a break, a record with the reason from "API changes" is needed.
+
+**The intercepted call (question 4).** My reading is that this is accepted behaviour, not a defect.
+- `runOrmCall` (`orm-call.ts:124-142`) starts the activity and, when `handle.intercepted` is set, returns the intercepted result without calling `run`. `update`'s callback is called inside `run` (`#update` → `#updateData`), as the spec's "Run time" section chose: "The callback runs inside the ORM call (`runOrmCall`), before the relation callbacks and before any statement or transaction".
+- The object form's relation callbacks are skipped in the same way on an intercepted call, because `parseMutationInput` also runs inside `run`.
+- `updateAll` and `updateAndCount` resolve their callback in the method body, before `#rowsCall` and the count call, so theirs runs even when a middleware answers.
+- The difference shows only through a callback's side effects or an error it throws. A write's `contentHash` is computed from `orm-call`, the method and the model, not from the values (README "Calls are activities"), so no middleware needs the values to answer.
+- The README says `update` calls the callback "inside its call" and links to the section that says a middleware can answer the call without sending a statement, so the behaviour follows from the text. A clause such as "when a middleware answers the call, the callback is not called" would make it explicit. Whether to add it is the operator's choice.
+
+**The slice, done condition by done condition.**
+
+| Done condition | State |
+|---|---|
+| A callback with a plain value, a column copy and `fns.raw` runs on Postgres, SQLite, MySQL and MariaDB, returns the row (whole, explicit `select`), one `UPDATE` | met (round 3) |
+| A relation callback beside an expression runs on Postgres | met (round 3) |
+| On MySQL, a key column set by an expression is refused with `ORM.CAPABILITY_MISSING` before any statement | met (round 3) |
+| A negative type test for each of the seven listed rejections, failing when its check is removed | met (rounds 1 and 2) |
+| On a model without relations, negative type tests for an unknown key, a wrong plain value and a column of another codec, failing when the change is reverted | met (round 2) |
+| No existing type test changes, other than the four port-test lines | met. `git diff --stat 7203ec41c55a4 HEAD -- '*.test-d.ts' 'test/integration/test/ports'` lists the new `update-callback.types.test-d.ts` (175 lines) and the three port files (4 changed lines, 11 with imports). No other type test. |
+| The whole integration suite passes locally on the final commit | not the reviewer's to verify |
+| At most 1,000 changed lines | 765 by `git diff --shortstat 7203ec41c55a4 HEAD -- . ':!projects' ':!**/api.txt'` (733 insertions, 32 deletions); the final count is the orchestrator's |
+
+**`projects/` references.** The long-lived files the slice added or changed hold no reference to `projects/`:
+- the README;
+- `queries-postgres.md`;
+- both fragment files;
+- `src/collection.ts`, `src/types.ts`, `src/exports/index.ts`;
+- the new and changed tests.
+
+Checked with `git grep -n "projects/"` over those paths.
+
+**For the orchestrator.**
+1. The JSDoc of `update` (and of `updateAll`) still shows only the object form. No dispatch took it, and a reader of the hover text does not learn of the callback. It is the operator's choice whether this slice adds it.
+2. The intercepted-call note above, for the operator.
+3. The `api:compat` outcome for `MutationUpdateInput` is known only after CI's run on the pull request.
+
+**Verdict for dispatch 3:** ANOTHER ROUND NEEDED. F3 (should-fix) is in the upgrade fragment's text; F2 and F4 (low) are one README clause and one detection pattern.
+
+**Verdict for the slice:** not yet SATISFIED. Everything I can verify is met apart from dispatch 3's findings: the type, unit, integration and live tests, the type-test constraint, the `projects/` check and the line budget so far. Once F2 to F4 are closed, the slice depends only on the orchestrator's whole integration run and final line count.

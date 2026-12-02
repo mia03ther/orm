@@ -150,7 +150,7 @@ All rows were measured in the spike on a prototype, unless a row says otherwise.
 - [ ] A negative type test, which fails when the check is removed, exists for `update` for each of: a column of another codec, a nullable expression for a non-null field, a column of another enum, an unknown key alone, an unknown key beside a valid field, an unknown key beside a relation callback, and a relation key with a value that is not a callback.
 - [ ] On a model without relations, a negative type test exists for an unknown key, a wrong plain value and a column of another codec returned from an `update` callback, and each fails when the change to `MutationUpdateInput` is reverted.
 - [ ] No existing type test changes, other than the four port-test lines.
-- [ ] The whole integration suite (`pnpm test:integration`) passes locally on the final commit, because the pull request's CI does not run it.
+- [ ] The integration files that cover the change pass locally on the final commit: the files this slice adds tests to, the three port-test files it edits, and the existing files that run single-row `update` with nested writes and without `RETURNING`. The whole suite is not run locally: the repository's rule and a hook of this session refuse it, and the operator confirmed on 2026-12-02 that a full local run is not wanted. The merge queue runs the whole suite.
 - [ ] The diff against `7203ec41c55a4` is at most 1,000 changed hand-written lines. The plan estimates 450; the estimate after the spike is 620. `projects/` and the generated `api.txt` are not counted. The orchestrator measures after every dispatch and tells the operator as soon as the total is likely to exceed 1,000.
 
 ## Open questions

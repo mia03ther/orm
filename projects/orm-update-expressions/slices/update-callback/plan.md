@@ -44,10 +44,10 @@ Every dispatch writes its tests before the implementation, follows the repositor
 
 ## After the dispatches
 
-- The orchestrator runs the whole integration suite locally (`pnpm test:integration:agent`, with a raised timeout), as the operator required, and the slice review.
+- The integration files that cover the change are run on the final commit (the slice spec's done condition lists them), and the slice review is done. The whole integration suite is left to the merge queue, as the operator confirmed on 2026-12-02.
 - The pull request waits until #31299 has merged and this branch is rebased with `git rebase --onto origin/main 7203ec41c55a4`. The state of #31152, #31153, #31119 and #31232 is checked again then.
 
 ## Hand-off check
 
 - Linear order: each dispatch builds on the one before it.
-- Done conditions of the slice spec: the four-database run, the relation callback on Postgres and the MySQL refusal are dispatch 2; the negative type tests and "no existing type test changes" are dispatch 1; the full integration run and the line budget are the orchestrator's.
+- Done conditions of the slice spec: the four-database run, the relation callback on Postgres and the MySQL refusal are dispatch 2; the negative type tests and "no existing type test changes" are dispatch 1; the run of the integration files that cover the change and the line budget are the orchestrator's.
