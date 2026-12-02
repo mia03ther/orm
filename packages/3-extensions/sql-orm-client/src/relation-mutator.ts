@@ -13,7 +13,7 @@ import type {
   RelationMutationCreate,
   RelationMutationDisconnect,
   RelationMutationFilter,
-  RelationMutationUpdateAllData,
+  RelationMutationUpdateData,
   RelationMutator,
 } from './types';
 
@@ -38,19 +38,25 @@ function createFilteredRelationMutator<
     where(input: RelationMutationFilter<TContract, ModelName>) {
       return createFilteredRelationMutator<TContract, ModelName>(related.where(input));
     },
-    updateAll(data: RelationMutationUpdateAllData<TContract, ModelName>) {
-      return { kind: 'updateAll', state: related.state, data: { ...data } };
+    updateAll(data: RelationMutationUpdateData<TContract, ModelName>) {
+      return { kind: 'updateAll', state: related.state, data: copyOf(data) };
     },
     deleteAll() {
       return { kind: 'deleteAll', state: related.state };
     },
-    update(data: RelationMutationUpdateAllData<TContract, ModelName>) {
-      return { kind: 'update', state: related.state, data: { ...data } };
+    update(data: RelationMutationUpdateData<TContract, ModelName>) {
+      return { kind: 'update', state: related.state, data: copyOf(data) };
     },
     delete() {
       return { kind: 'delete', state: related.state };
     },
   };
+}
+
+function copyOf<TContract extends Contract<SqlStorage>, ModelName extends string>(
+  data: RelationMutationUpdateData<TContract, ModelName>,
+): RelationMutationUpdateData<TContract, ModelName> {
+  return typeof data === 'function' ? data : { ...data };
 }
 
 export function createRelationMutator<
@@ -141,7 +147,10 @@ export function isRelationMutationDescriptor(
 
   const candidate = value as { kind?: unknown; state?: unknown; data?: unknown };
   if (candidate.kind === 'update') {
-    return hasFilters(candidate.state) && isRecord(candidate.data);
+    return (
+      hasFilters(candidate.state) &&
+      (isRecord(candidate.data) || typeof candidate.data === 'function')
+    );
   }
   if (candidate.kind === 'delete') {
     return hasFilters(candidate.state);
