@@ -25,7 +25,7 @@ Maintained by the reviewer. The orchestrator writes only "Subagent IDs" and "Orc
 | On a model without relations, negative type tests for an unknown key, a wrong plain value and a column of another codec, each failing when the change to `MutationUpdateInput` is reverted | met in round 2 (all three, and the `() => 5` test, fail with the fix reverted) |
 | No existing type test changes, other than the four port-test lines | met: re-checked in round 7 against `c65be4d0ca6a5`; `git diff --stat c65be4d0ca6a5 HEAD -- '*.test-d.ts' 'test/integration/test/ports'` lists only the new `update-callback.types.test-d.ts` and the three port files (4 lines) |
 | The integration files that cover the change pass locally on the final commit (amended 2026-12-02) | met at `1cd7615804c7e` on `c65be4d0ca6a5`: `wip/integration-r4.log` (13:53, after the last commit at 13:46) runs the 12 files the amended condition names, 167 passed, exit 0. The live-test package also passes on both servers (`wip/live-r4.log`: 186 passed, 1 skipped). |
-| At most 1,000 changed hand-written lines (against `7203ec41c55a4`, after the rebases against `origin/main`) | met: 757 at `1cd7615804c7e` against `c65be4d0ca6a5` (729 insertions, 28 deletions, without `projects/` and `api.txt`) |
+| At most 1,000 changed hand-written lines (against `7203ec41c55a4`, after the rebases against `origin/main`) | met: 730 at `be7c16405f920` against the merge base `c65be4d0ca6a5` (711 insertions, 19 deletions, without `projects/` and `api.txt`) |
 
 ## Findings log
 
@@ -527,3 +527,49 @@ Checked with `git grep -n "projects/"` over those paths.
 **Verdict for dispatch 3:** SATISFIED.
 
 **Verdict for the slice:** SATISFIED.
+
+### Round 8 (`ScalarValueFields` removed)
+
+**Scope.**
+- `11ab1204354f1`: `ScalarValueFields` removed; `ScalarUpdateValues` back to its text on `main`; `MutationUpdateValues = ScalarUpdateValues<…> & UpdateRelationFields<…>`.
+- `bebdf7add0f5e`: `api.txt`, the same three lines changed.
+- `be7c16405f920`: the spec's "Types" section and edge-case row.
+
+No test file changed. `origin/main` has moved to `2418f76c2d40d`; comparisons are against the merge base `c65be4d0ca6a5`.
+
+**1. The same type for every fixture model.**
+- **By algebra.** Before: `ClosedWhenEmpty<S & D & R>`. After: `ClosedWhenEmpty<S & D> & R`. Here S is the scalar value fields, D is `WithoutDiscriminator`, and R is `UpdateRelationFields` (`unknown` without relations).
+  - When `S & D` has a key, both are `S & D & R`.
+  - When `S & D` has no key and R is `unknown`, both are `Record<string, never>`.
+  - They differ only when `S & D` has no key and R has one: a model with relations and no fields of its own. The new type then refuses every key.
+- **By test.**
+  - `pnpm test test/update-callback.types.test-d.ts test/update-all-callback.types.test-d.ts test/update-callback.test.ts`: 3 files, 50 tests passed, no type errors.
+  - A scratch type test (deleted) checked `keyof MutationUpdateValues` for `Post` (fields and `comments`, `author`), `Comment` (fields only), `scope.Audit` (non-default namespace, fields only) and the polymorphic `Task` (fields with the discriminator, five relations). All equal the expected key sets.
+  - `scope.Audit` with `{ message: a.message }` compiles and `{ title: 'x' }` is refused.
+  - `variant('bug')` with a relation callback compiles. A variant collection uses the base model's types, as before.
+  - The discriminator is refused.
+- No fixture model has relations and no fields of its own. The `chore` variant in `variant-with-no-fields.types.test-d.ts` has no fields of its own but also no relation, and is reached through the base model's collection.
+
+**2. The implementer's evidence: right, by reading.**
+- **PSL.**
+  - `resolveOwnerField` in `psl-parser/src/binder.ts:1000-1005` resolves a relation's `fields:` against `ctx.owner.fields`, the model's own declared fields. Anything else is "Cannot find field … on …".
+  - `resolveReferencedField` (`:1007-1022`) resolves `references:` against the target type's own fields.
+  - So a relation needs a field of its own on the model that holds the key. The other side's `references:` needs one on the referenced model.
+  - An N:M relation goes through a junction model whose relation to the variant must reference a field of the variant.
+  - A variant without fields of its own can therefore not be on either side of a relation.
+- **TypeScript builders.**
+  - In `contract-ts/src`, `discriminator`, `variants` and `base` appear only as pass-through in `describe-model.ts:116-118` and in `build-contract.ts`, which reads them.
+  - `contract-dsl.ts` and `contract-lowering.ts` never set them, so the TypeScript surface authors no variant.
+  - A non-variant model with a relation needs a field of its own for the join.
+- I found no producible shape.
+
+**3. Slice text.**
+- The README, the skill reference and the upgrade fragment do not mention `ScalarValueFields`, `MutationUpdateValues`' structure or relation-only models. Their statements about values, keys and relations are unchanged in meaning.
+- The amended spec paragraph and edge-case row state the new behaviour truthfully.
+
+**Scoreboard.**
+- Size: 730 changed lines against `c65be4d0ca6a5` (711 insertions, 19 deletions, without `projects/` and `api.txt`).
+- `git diff --stat c65be4d0ca6a5 HEAD -- '*.test-d.ts' 'test/integration/test/ports'` still lists only the new type test file and the three port files.
+- The other rows are unchanged from round 7.
+
+**Verdict for the slice at `be7c16405f920`:** SATISFIED. No findings.
