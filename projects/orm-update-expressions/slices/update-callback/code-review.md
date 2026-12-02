@@ -20,14 +20,17 @@ Maintained by the reviewer. The orchestrator writes only "Subagent IDs" and "Orc
 | `update` with a callback runs on Postgres, SQLite, MySQL and MariaDB, returns the updated row, one `UPDATE` carries the assignments | open |
 | A relation callback beside an expression runs on Postgres | open |
 | On MySQL, a key column set by an expression is refused with `ORM.CAPABILITY_MISSING` before any statement | open |
-| Negative type test for each listed rejection | open: all seven exist and each fails when its check is removed (codec and nullable re-checked by the reviewer), but the rejections do not hold on a model without relations (F1) |
-| No existing type test changes, other than the four port-test lines | met in dispatch 1 (re-check after the F1 fix) |
+| Negative type test for each listed rejection | met: all seven exist and each fails when its check is removed (codec and nullable re-checked by the reviewer) |
+| On a model without relations, negative type tests for an unknown key, a wrong plain value and a column of another codec, each failing when the change to `MutationUpdateInput` is reverted | met in round 2 (all three, and the `() => 5` test, fail with the fix reverted) |
+| No existing type test changes, other than the four port-test lines | met: `1a631b0404789` changes only the new file `update-callback.types.test-d.ts` |
 | The whole integration suite passes locally on the final commit | open |
-| At most 1,000 changed hand-written lines against `7203ec41c55a4` | on track: 406 after dispatch 1 (388 insertions, 18 deletions) |
+| At most 1,000 changed hand-written lines against `7203ec41c55a4` | on track: 452 after dispatch 1 (433 insertions, 19 deletions) |
 
 ## Findings log
 
 ### F1 — must-fix — the callback of a model without relations is not type-checked
+
+**Status: closed in round 2** by `1a631b0404789` (private `UpdateRelationFields`, `unknown` for a model without relation names, used in `MutationUpdateInput` and `MutationUpdateValues` only). Evidence under "Round 2 (dispatch 1)".
 
 - **Where:** `packages/3-extensions/sql-orm-client/src/collection.ts:2417-2428` (the `data` union of `update`), caused by `src/types.ts:2741-2754` (`RelationMutationFields`) as used in `MutationUpdateInput` (`types.ts:2884-2892`) and `MutationUpdateValues` (`types.ts:2894-2902`).
 - **What is wrong:** for a model with no relation, `RelationMutationFields<…, 'update'>` is `Partial<{}>`, that is `{}`. `MutationUpdateInput` is then `Partial<row> & {}`, which is not a weak type (an intersection is weak only when every member is), so TypeScript accepts any function as a `MutationUpdateInput`. An `update` callback then matches the object-form branch of the union, and `ExactMutationUpdateValues` never applies: an unknown key, a wrong plain value, a column of another codec, and a callback that returns `5` all compile. At run time the callback runs (`#updateData` checks `typeof data === 'function'`) and its unchecked result goes to `parseMutationInput`. This contradicts the spec's edge-case rows "an unknown key … compile error" and "a column of another codec, … a wrong plain value … compile errors" for every model without relations: `Tag`, `Comment`, `Role` of the test contract, every model of the `scope-namespace` fixture, the `User` of the SQLite harness in `unique-key-writes-sqlite.test.ts`. `updateAll` is not affected: `ScalarUpdateInput` has no `{}` member and stays weak.
@@ -88,3 +91,47 @@ Maintained by the reviewer. The orchestrator writes only "Subagent IDs" and "Orc
 3. `MutationUpdateInput` is unchanged, so before this slice the object form already accepted any function as `update`'s argument for a model without relations. Read from the code, not run on the base: `parseMutationInput` found no entries in it, and the call ran as `update({})`. The fix for F1 also closes that.
 
 **Verdict:** ANOTHER ROUND NEEDED (F1).
+
+### Round 2 (dispatch 1)
+
+**Checked.**
+- `git show 1a631b0404789`: `types.ts` +10/−2 (the private `UpdateRelationFields`, used in `MutationUpdateInput` and `MutationUpdateValues`; `RelationMutationFields` and every create input untouched). `update-callback.types.test-d.ts` +37/−1: the `Mutator` helper rewritten with `infer`, and a new `describe` on `Collection<TestContract, 'Comment'>` with one positive and four negative tests.
+- The amended spec (`e4acbcd81296f`): the "For a model without relations" paragraph, the edge-case row, the new done condition and the new "API changes" line. The fix matches them.
+- `pnpm --filter @internal/sql-orm-client lint`: no errors. Diff against `7203ec41c55a4`: 452 changed lines.
+
+**Probe 1: round 1 evidence, on the fix and with the fix reverted.** Scratch `test/zz-review-probe.types.test-d.ts`, run with `pnpm test test/zz-review-probe.types.test-d.ts` in the package. To revert, the two uses of `UpdateRelationFields<TContract, ModelName, NsId>` became `RelationMutationFields<TContract, ModelName, 'update', NsId>` again in a scratch edit; restored with `git checkout`. Results with the fix in place:
+- Refused: `Tag` `update(() => ({ nope: 1 }))`, `update(() => ({ name: 1 }))`, `update(() => 5)`; `Comment` `update(() => ({ nope: 1 }))`; `Comment` `update(fn)` with `fn: () => number`; the `scope` namespace's `Audit` (a non-default namespace) `update(() => ({ title: 'x' }))`, `({ nope: 1 })`, `({ message: 1 })`.
+- With the fix reverted, all of these compile, as in round 1.
+- `expectTypeOf<() => number>().not.toExtend<…>()` holds for `MutationUpdateInput<TestContract, 'Tag'>` and `MutationUpdateValues<TestContract, 'Tag'>` with the fix, and fails with it reverted.
+- Still accepted on `Audit`: `update((a) => ({ message: a.message }))`, `update({ message: 'x' })`, `update(() => ({}))`, `update({})`.
+- A variant collection of a model without relations: no fixture has one. Both polymorphic bases of the polymorphism fixture (`Task`, `User`) have relations, and a variant collection uses the base model's update types. Not probed.
+
+**Probe 2: cost of the conditional type.**
+- **Create inputs.** `RelationMutationFields` is unchanged, and the create types use it directly. On the fix, `MutationCreateInput<TestContract, 'Tag'>` equals `NestedCreateInput<TestContract, 'Tag'> & Partial<{}>`, the same type as before.
+- **A model whose only relation is cross-space.** Synthetic contract with a `Profile` whose `relations` are `{ user: never }`. `keyof MutationUpdateInput<…, 'Profile'>` is `'id' | 'bio'`. A function is not assignable to it with the fix, and is assignable with the fix reverted. It behaves as a model without relations.
+- **Generic model parameter `M`.** The same eight generic uses were compiled on the fix and with the fix reverted:
+
+  | Use | Base | Fix |
+  |---|---|---|
+  | `collection.update(data)`, `data: MutationUpdateInput<TestContract, M>`, `M` over models with and without relations | compiles | compiles |
+  | the same with `M` over models without relations only | compiles | compiles |
+  | `collection.update({ ...data })` | compiles | compiles |
+  | `collection.update(() => data)` | compiles | compiles |
+  | `data[key]` with `K extends keyof MutationUpdateInput<TestContract, M>` | compiles | compiles |
+  | `data` returned as `Readonly<Record<string, unknown>>` | compiles | compiles |
+  | `data.comments` / `data.id` (dot access) | error ("comes from an index signature") | same error |
+  | `Parameters<NonNullable<MutationUpdateInput<TestContract, M, 'public'>[R]>>[0]` with `R extends keyof …` | compiles | **TS2344**: does not satisfy `(...args: any) => any` |
+
+  The one generic use that stops compiling is the implementer's `Mutator` case. For a generic `M` the conditional is deferred, so the constraint of `…[R]` is no longer a function type. The `infer` form (`… extends (mutator: infer P) => unknown ? P : never`) works on both. The spec's edge-case row "a generic helper that passes `MutationUpdateInput<Contract, M>` to `update` keeps compiling" holds. The repo-wide typecheck (implementer: 0 `error TS`) shows no other in-repo user of the pattern. A conditional is unavoidable here: no non-conditional type over `RelationNames` gives anything but `{}` for an empty key set. Not a finding; see "for the orchestrator".
+
+**Probe 3: the new tests.**
+- With the fix reverted, `pnpm test test/update-callback.types.test-d.ts` fails exactly the four new negative tests ("refuses an unknown key", "refuses a wrong plain value", "refuses a column of another codec", "refuses a callback that returns no object", each an unused `@ts-expect-error`), and nothing else. The positive test passes either way. It pins the return type, which the object-form branch also gave.
+- With the fix in place and the codec check removed from `ScalarValueFields` (`codecId: string`), only the first `describe`'s "refuses a column of another codec" (`twoEnums`, line 111) fails. The `Comment` test of the same name still errors, because `c.postId` (input `number`) also fails the input-type check against `body` (input `string`). It fails when the F1 fix is reverted, which is what the new done condition asks. It does not isolate the codec check, which the `twoEnums` test already covers. Not redundant against the spec's list, which names the three cases; not a finding.
+- None of the four is a duplicate of another: each returns a different shape (unknown key, wrong plain value, a column, a non-object).
+- Files restored; `git status --short` shows only `code-review.md`.
+
+**For the orchestrator.**
+1. The amended "API changes" line names only models without relations. On a model with relations nothing changed; the spec text is right there. But generic code that applies `Parameters<…>` to `MutationUpdateInput<Contract, M>[R]` for a type parameter `M` now fails with TS2344, and needs the `infer` form, as the implementer's own test helper did. This is an exported type. Consider adding it to the "API changes" line and to dispatch 3's upgrade-instructions fragment.
+2. Round 1 items 2 (JSDoc of `update` and `updateAll`) and 3 (the object form's old acceptance of a function, now named in "API changes") stand; item 1 is resolved by the fix.
+
+**Verdict for dispatch 1:** SATISFIED. F1 is closed, and no new finding.

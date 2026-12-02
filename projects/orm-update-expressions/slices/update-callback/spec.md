@@ -83,7 +83,7 @@ These are the object form's statements. Measured on PGlite and SQLite, and for t
 - `update` takes a callback, and has a second type parameter, so a call with one explicit type argument stops compiling.
 - New export `MutationUpdateValues`.
 - On a model without relations, `MutationUpdateInput` no longer accepts a function or an object that shares no field with the model. `update(fn)` on such a model used to compile as the object form and run as `update({})`; it is now the callback form, and its returned values are checked.
-- A type that reads a field from the first parameter of `update`, such as `Parameters<Db['public']['Parent']['update']>[0]['childrenOpt']`, stops compiling, because the parameter is a union with a function. `MutationUpdateInput<Contract, 'Parent'>['childrenOpt']` names the same type. No document, README, skill or example recommends the first form; four lines in three port tests use it and are rewritten. The operator chose this in this session over two overloads.
+- A type that reads a field from the first parameter of `update`, such as `Parameters<Db['public']['Parent']['update']>[0]['childrenOpt']`, stops compiling, because the parameter is a union with a function. `MutationUpdateInput<Contract, 'Parent'>['childrenOpt']` names the same type. In code generic over the model, `Parameters<NonNullable<MutationUpdateInput<C, M>[R]>>` also stops compiling, because the relation fields are now a conditional type; `… extends (mutator: infer P) => unknown ? P : never` reads the same parameter (measured in review round 2). No document, README, skill or example recommends the first form; four lines in three port tests use it and are rewritten. The operator chose this in this session over two overloads.
 
 ## Coherence rationale
 
