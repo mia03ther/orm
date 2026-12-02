@@ -45,12 +45,12 @@ The return type does not change. The callback receives the two arguments the `up
 
 Two new types in `types.ts`:
 
-- `MutationUpdateValues<TContract, ModelName, NsId>` is the object an `update` callback may return: each scalar field as `ScalarUpdateValues` has it (a plain value or an expression checked on codec id, nullability and input type), and each relation as `MutationUpdateInput` has it (a relation callback). It is built the way `MutationUpdateInput` is built: `ClosedWhenEmpty<scalar value fields & WithoutDiscriminator & RelationMutationFields<…, 'update', NsId>>`. It is exported from `exports/index.ts` beside `MutationUpdateInput`; the operator chose the export in this session.
+- `MutationUpdateValues<TContract, ModelName, NsId>` is the object an `update` callback may return: each scalar field as `ScalarUpdateValues` has it (a plain value or an expression checked on codec id, nullability and input type), and each relation as `MutationUpdateInput` has it (a relation callback). It is `ScalarUpdateValues<…> & UpdateRelationFields<…>`. It is exported from `exports/index.ts` beside `MutationUpdateInput`; the operator chose the export in this session.
 - `ExactMutationUpdateValues<Values, …>` rejects a key that is neither a scalar field nor a relation, in the manner of `ExactUpdateValues`. It is not exported.
 
 For a model without relations, `MutationUpdateInput` and `MutationUpdateValues` leave the relation fields out of the intersection instead of adding `{}`. Today `MutationUpdateInput` of such a model is `Partial<row> & {}`, to which TypeScript assigns any function, so with the union parameter a callback matches the object-form branch and its returned values are not checked (review finding F1: `update(() => ({ nope: 1 }))` and `update(() => 5)` compile on a model without relations). Without the `{}`, the type has only optional properties, as it already has for a model with relations and as `ScalarUpdateInput` has, and TypeScript refuses a function and an object that shares no property with it. The create inputs, which use the same relation-fields type, do not change. The operator chose this in this session over a helper type on `update`'s parameter alone; it is the one change this slice makes to the object form's types.
 
-The mapped type of scalar value fields inside `ScalarUpdateValues` moves into a private type that both `ScalarUpdateValues` and `MutationUpdateValues` use. The spike's prototype intersected `ScalarUpdateValues` itself with the relation fields; for a model with relations and no scalar fields, `ScalarUpdateValues` is `Record<string, never>`, and the intersection would refuse every relation key. `ScalarUpdateValues` and `ExactUpdateValues` keep their names, parameters and meaning, because slices 6 and 7 build on them in parallel.
+`ScalarUpdateValues` and `ExactUpdateValues` are not changed, because slices 6 and 7 build on them in parallel. The first version of this slice moved the mapped type of scalar value fields out of `ScalarUpdateValues` into a private type, so that `MutationUpdateValues` would keep relation keys allowed for a model with relations and no scalar fields, for which `ScalarUpdateValues` is `Record<string, never>`. The operator asked in the walkthrough of the pull request whether such a model can exist. Measured on 2026-12-02: `FieldsOf` holds a model's own fields, and the validator accepts a relation that joins on an inherited field, but PSL refuses a variant model that declares a relation on a field it does not itself have, and the TypeScript builders declare no variants. Only a hand-written contract type can have such a model, so the private type was removed.
 
 ### Run time
 
@@ -94,7 +94,7 @@ The slice is one function gaining the form its two siblings gained in slice 4, t
 **In:**
 
 - The signature of `Collection.update` and the callback branch in `#update`.
-- `MutationUpdateValues`, `ExactMutationUpdateValues` and the shared private type of scalar value fields, in `types.ts`; the export.
+- `MutationUpdateValues`, `ExactMutationUpdateValues` and `UpdateRelationFields`, in `types.ts`; the export.
 - Type tests, unit tests against the mock runtime, integration tests on Postgres and SQLite, live tests on MySQL and MariaDB.
 - The four port-test lines under `test/integration/test/ports/engines/writes/nested_mutations/`.
 - README, skill reference, `api.txt`, upgrade instructions.
@@ -136,7 +136,7 @@ All rows were measured in the spike on a prototype, unless a row says otherwise.
 | The foreign key of a many-to-one relation set by an expression, with a callback on that relation | Compiles, and is refused with `ORM.ARGUMENT_INVALID`, as in the object form. |
 | The discriminator or an unknown field reached through a cast | `ORM.FIELD_IMMUTABLE` and `ORM.FIELD_UNKNOWN`, as in the object form. |
 | An update default | Assignments in the returned order, the update default after them. |
-| A model with relations and no scalar fields | Not measured. The type is built so that relation keys stay allowed; a type test covers it if a fixture with such a model exists, and the dispatch reports it otherwise. |
+| A model with relations and no scalar fields | Cannot be produced by PSL or the TypeScript builders (see "Types"). For a hand-written contract type that has one, `MutationUpdateValues` refuses every key. |
 | A generic helper that passes `MutationUpdateInput<Contract, M>` to `update` | Keeps compiling. |
 | `Parameters<typeof users.update>[0]` passed back to `update` | Keeps compiling (`nested-mutations.test.ts:734`, `nested-mutations-sqlite.test.ts:763`). |
 | An object-form mistake | Same error code and position. For an unknown key, the type named in the message now ends with the callback type. |
