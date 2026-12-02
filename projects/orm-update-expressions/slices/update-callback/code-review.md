@@ -23,9 +23,9 @@ Maintained by the reviewer. The orchestrator writes only "Subagent IDs" and "Orc
 | On MySQL, a key column set by an expression is refused with `ORM.CAPABILITY_MISSING` before any statement | met in dispatch 2 (MySQL and MariaDB, `orm-writes.ts`) |
 | Negative type test for each listed rejection | met: all seven exist and each fails when its check is removed (codec and nullable re-checked by the reviewer) |
 | On a model without relations, negative type tests for an unknown key, a wrong plain value and a column of another codec, each failing when the change to `MutationUpdateInput` is reverted | met in round 2 (all three, and the `() => 5` test, fail with the fix reverted) |
-| No existing type test changes, other than the four port-test lines | met: re-checked in round 4 at `ae84d0f9887b4`; `git diff --stat 7203ec41c55a4 HEAD -- '*.test-d.ts' 'test/integration/test/ports'` lists only the new `update-callback.types.test-d.ts` and the three port files (4 lines) |
-| The integration files that cover the change pass locally on the final commit (amended 2026-12-02) | met at `381cf89e04315`: `wip/integration-slice.log` (13:17, after both fix commits) runs the 12 files the amended condition names and passes them all, 167 tests, exit 0. The open findings change documentation only. |
-| At most 1,000 changed hand-written lines against `7203ec41c55a4` | met so far: 767 at `381cf89e04315` (734 insertions, 33 deletions, without `projects/` and `api.txt`); the final count is the orchestrator's |
+| No existing type test changes, other than the four port-test lines | met: re-checked in round 6 on the rebased branch; `git diff --stat 93238f150c4d4 HEAD -- '*.test-d.ts' 'test/integration/test/ports'` lists only the new `update-callback.types.test-d.ts` and the three port files (4 lines) |
+| The integration files that cover the change pass locally on the final commit (amended 2026-12-02) | met on the rebased branch at `c504ab34eeaee`: `wip/integration-r3.log` (13:32, after the last commit at 13:26) runs the 12 files the amended condition names, 167 passed, exit 0. The live-test package also passes on both servers (`wip/live-r3.log`: 184 passed, 1 skipped). |
+| At most 1,000 changed hand-written lines (against `7203ec41c55a4`, after the rebase against `93238f150c4d4`) | met: 757 at `c504ab34eeaee` (729 insertions, 28 deletions, without `projects/` and `api.txt`); the final count is the orchestrator's |
 
 ## Findings log
 
@@ -46,7 +46,7 @@ Maintained by the reviewer. The orchestrator writes only "Subagent IDs" and "Orc
 
 ### F2 — low — the README's order of assignments leaves out what `update`'s relation callbacks add
 
-**Status: open after round 5.** `381cf89e04315` covers `connect` and `create`. Its sentence also reads as covering `disconnect`, for which it is false; see "Round 5".
+**Status: open after round 6, low.** `7b2f40e1bcc03` places `connect`, `create` and `disconnect()` correctly. Its leading clause ("a relation callback that sets the record's foreign key adds that assignment to the same `UPDATE`") is still false for a to-one `disconnect` with criteria, which sets the foreign key in a second `UPDATE`; see "Round 6".
 
 - **Where:** `packages/3-extensions/sql-orm-client/README.md:152` (the paragraph "The assignments are sent in the order the callback returns them, followed by the model's update defaults"). The merge in `61c228e90f949` made the paragraph cover `update`.
 - **What is wrong:** for `update`, a relation callback can add assignments to the same `UPDATE`.
@@ -87,7 +87,7 @@ Maintained by the reviewer. The orchestrator writes only "Subagent IDs" and "Orc
 
 ### F5 — low — the fragment says every held object with a key that is not a field no longer compiles
 
-**Status: open (round 5).**
+**Status: closed in round 6** by `7b2f40e1bcc03` (both copies, summary and body: "with no field of the model and a key that is not a field").
 
 - **Where:** `upgrade-instructions/pending/orm-update-callback/app/instructions.md` and `…/extension/instructions.md`, change `orm-update-function-on-model-without-relations`: the `summary` ("An object held in a variable with a key that is not a field compiled and failed with `ORM.FIELD_UNKNOWN`; it no longer compiles") and the body's second bullet ("An object held in a variable, with a key that is not a field of the model, … Now it does not compile").
 - **What is wrong:** only an object that has no field of the model stops compiling. An object held in a variable that has a field of the model beside a key that is not one shares a property with the model's type, so TypeScript accepts it now as it did before. It compiled before and compiles now, and fails at run time with `ORM.FIELD_UNKNOWN` both times.
@@ -404,3 +404,70 @@ Checked with `git grep -n "projects/"` over those paths.
 **Verdict for dispatch 3:** ANOTHER ROUND NEEDED. F3 and F4 are closed; F2 (narrowed) and F5 are open, both low.
 
 **Verdict for the slice:** every done condition of the amended spec is met. The slice is SATISFIED once F2 and F5 are fixed. Both are documentation phrases, and no code or test depends on them.
+
+### Round 6 (F2, F5, API record, rebased branch)
+
+**Scope.** The branch is rebased onto `93238f150c4d4`. Reviewed: `7b2f40e1bcc03` (README sentence for F2, both fragment copies for F5) and `c504ab34eeaee` (regenerated `api.txt`). `origin/main` has since moved to `c65be4d0ca6a5`; all comparisons here are against the rebase base `93238f150c4d4`.
+
+**F5: closed.** Both copies, in the summary and in the body, now say "an object held in a variable with no field of the model and a key that is not a field". That matches round 5's type probe on `Comment`: `{ nope: 1 }` held in a variable is refused; `{ body: 'x', nope: 1 }` still compiles and fails with `ORM.FIELD_UNKNOWN` as before. No other sentence in either copy still says "a key that is not a field" without the restriction.
+
+**F2: still open, low.**
+- **New sentence:** "In `update`, a relation callback that sets the record's foreign key adds that assignment to the same `UPDATE`: a to-one `connect` or `create` after the update defaults, a to-one `disconnect()`, which sets it to `null`, before them."
+- **The listed cases are right:** `connect` and `create` after the defaults, and `disconnect()` before them. This matches round 5's PGlite run.
+- **The leading clause is false for a to-one `disconnect` with criteria.**
+  - In `addBeforeWrite` (`statement-graph/nested-mutations.ts`), `isConditionalUnlink` (criteria or a state) sends it to `addConditionalUnlink`. That is a second `UPDATE` of the record after the first, which sets the foreign key to `null` and applies the update defaults again.
+  - Scratch PGlite test (`zz-review-probe.test.ts` on the `nested-update-defaults.test.ts` contract, deleted with its snapshot): `update((a) => ({ title: a.title, author: (au) => au.disconnect([{ id: 1 }]) }))` sends:
+    1. `UPDATE … SET "title" = "ud_articles"."title", "updated_at" = $1 WHERE "ud_articles"."id" = $2 RETURNING …`
+    2. `UPDATE … SET "author_id" = $1, "updated_at" = $2 WHERE ("ud_articles"."author_id" IN (SELECT … WHERE "ud_authors"."id" = $3) AND "ud_articles"."id" = $4)`
+    3. a `SELECT` of the row.
+  - A `disconnect` with an empty criteria list is skipped (`disconnectsNothing`).
+  - Other cardinalities (1:N, N:M, and a 1:1 whose key is on the other row) do not set the record's own foreign key.
+- **Change wanted:** limit the leading clause to the listed operations. For example: "In `update`, a to-one `connect` or `create` adds the foreign key it sets to the same `UPDATE`, after the update defaults, and a to-one `disconnect()` without criteria adds its `null` before them; a `disconnect` with criteria sets the foreign key in a second `UPDATE` after the first."
+
+**The rebase.**
+- `git range-diff 7203ec41c55a4..pre-rebase-update-callback 93238f150c4d4..HEAD`:
+  - 17 commits are `=` (identical patches);
+  - one is `>` (`7b2f40e1bcc03`, new);
+  - one is `!` (the API commit: old `ae84d0f9887b4`, new `c504ab34eeaee`).
+  - `39b19ce468939`, the round 5 record, is `=` to `0540563415e0a`.
+- The new API commit changes only `api.txt`. Its seven `+` and three `-` lines are the same lines as before the rebase; the `api-breaks.json` part was dropped.
+- `git diff 93238f150c4d4 HEAD -- upgrade-instructions/releases/` is empty: the fragment is still under `pending/`.
+- I read the rebased README section "Updating with expressions" whole: no sentence is doubled or lost against round 4's reading, apart from F2's.
+- Size: 757 changed lines against `93238f150c4d4` without `projects/` and `api.txt` (15 files, 729 insertions, 28 deletions).
+
+**API record.** The implementer's reading is right.
+- `scripts/public-api/records.mjs:161-176` sorts each record by `lastRelease` against the last release. An earlier one is "removable" and does not fail; a later one is a problem.
+- The guide (`docs/Public API Compatibility.md`, "The other entries in the report") says the same: "a record made against an earlier release. It no longer applies and does not fail; delete it". The last release is now `v8.0.0-rc.26` (the tag exists; root version `8.0.0-rc.26`), and all 538 records of `orm-family-sql` on `main` carry `8.0.0-rc.25`. So none applies, and the three this slice renewed before the rebase would have been removable too.
+- The guide's "Recording a break you mean" has no up-front step. The records are copied from the line the `API compatibility` job prints (`to record it: …`), after `pnpm build` and `pnpm api:update`. The guide names no way to find them without `api:compat`. Nothing is missing from the branch for this.
+- **The pull request still needs:**
+  - the records the CI job prints for this slice's breaks, with reasons taken from the spec's "API changes". These are likely the `Collection` type and value and the `orm` value, and possibly `MutationUpdateInput`.
+  - a `## API changes` section in the description that names `@prisma/orm-family-sql` and the changed exports, for the `API changes named` job.
+- Deleting the 538 removable records is `main`'s business, not this slice's.
+
+**Gates on the rebased branch (logs read, not re-run).** All written after `c504ab34eeaee` (13:26):
+- `wip/integration-r3.log` (13:32): the 12 covering files, 167 passed, exit 0;
+- `wip/live-r3.log`: 18 files, 184 passed, 1 skipped, exit 0;
+- `wip/orm-coverage-r3.log`: 216 files, 2483 passed, exit 0;
+- `wip/typecheck-r3.log`: 0 `error TS`.
+
+**Final scoreboard (amended slice spec), at `c504ab34eeaee`.**
+
+| Done condition | State |
+|---|---|
+| Plain value, column copy and `fns.raw` on four databases; whole row with explicit `select`; one `UPDATE` | met |
+| Relation callback beside an expression on Postgres | met |
+| MySQL refusal of a key column set by an expression, before any statement | met |
+| Seven negative type tests, each failing when its check is removed | met |
+| On a model without relations, three negative type tests failing when the change is reverted | met |
+| No existing type test changes other than the four port-test lines | met (re-checked against `93238f150c4d4`) |
+| The integration files that cover the change pass on the final commit | met (`wip/integration-r3.log`) |
+| At most 1,000 changed lines | 757; the final count is the orchestrator's |
+
+**For the orchestrator.**
+1. `origin/main` is now at `c65be4d0ca6a5`, past the rebase base. Check for conflicts again before the pull request is opened.
+2. After CI's `API compatibility` job runs, add the records it prints, and name `@prisma/orm-family-sql` and the changed exports in the description's `## API changes`.
+3. Round 4's items for the operator stand: the JSDoc of `update` and `updateAll`, and the intercepted-call note.
+
+**Verdict for dispatch 3:** ANOTHER ROUND NEEDED, for F2's leading clause only (low; one sentence of the README). F5 is closed.
+
+**Verdict for the slice:** every done condition is met at `c504ab34eeaee`. The slice is SATISFIED once F2's sentence is limited to the operations it lists. That change touches no code or test and needs no re-run beyond `pnpm lint:doc-links`.
