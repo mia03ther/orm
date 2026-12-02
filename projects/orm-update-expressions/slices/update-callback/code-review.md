@@ -24,8 +24,8 @@ Maintained by the reviewer. The orchestrator writes only "Subagent IDs" and "Orc
 | Negative type test for each listed rejection | met: all seven exist and each fails when its check is removed (codec and nullable re-checked by the reviewer) |
 | On a model without relations, negative type tests for an unknown key, a wrong plain value and a column of another codec, each failing when the change to `MutationUpdateInput` is reverted | met in round 2 (all three, and the `() => 5` test, fail with the fix reverted) |
 | No existing type test changes, other than the four port-test lines | met: re-checked in round 4 at `ae84d0f9887b4`; `git diff --stat 7203ec41c55a4 HEAD -- '*.test-d.ts' 'test/integration/test/ports'` lists only the new `update-callback.types.test-d.ts` and the three port files (4 lines) |
-| The whole integration suite passes locally on the final commit | not the reviewer's to verify (the orchestrator runs it) |
-| At most 1,000 changed hand-written lines against `7203ec41c55a4` | on track: 765 after dispatch 3 (733 insertions, 32 deletions, without `projects/` and `api.txt`); the final count is the orchestrator's |
+| The integration files that cover the change pass locally on the final commit (amended 2026-12-02) | met at `381cf89e04315`: `wip/integration-slice.log` (13:17, after both fix commits) runs the 12 files the amended condition names and passes them all, 167 tests, exit 0. The open findings change documentation only. |
+| At most 1,000 changed hand-written lines against `7203ec41c55a4` | met so far: 767 at `381cf89e04315` (734 insertions, 33 deletions, without `projects/` and `api.txt`); the final count is the orchestrator's |
 
 ## Findings log
 
@@ -46,7 +46,7 @@ Maintained by the reviewer. The orchestrator writes only "Subagent IDs" and "Orc
 
 ### F2 — low — the README's order of assignments leaves out what `update`'s relation callbacks add
 
-**Status: open (round 4).**
+**Status: open after round 5.** `381cf89e04315` covers `connect` and `create`. Its sentence also reads as covering `disconnect`, for which it is false; see "Round 5".
 
 - **Where:** `packages/3-extensions/sql-orm-client/README.md:152` (the paragraph "The assignments are sent in the order the callback returns them, followed by the model's update defaults"). The merge in `61c228e90f949` made the paragraph cover `update`.
 - **What is wrong:** for `update`, a relation callback can add assignments to the same `UPDATE`.
@@ -58,7 +58,7 @@ Maintained by the reviewer. The orchestrator writes only "Subagent IDs" and "Orc
 
 ### F3 — should-fix — the upgrade fragment misstates what an object that shares no field did before
 
-**Status: open (round 4).**
+**Status: closed in round 5** by `c576f42e1f6f2`. One residual over-claim in the new object sentence is filed as F5.
 
 - **Where:** `upgrade-instructions/pending/orm-update-callback/app/instructions.md` and `…/extension/instructions.md`, section `orm-update-function-on-model-without-relations`. The first paragraph says: "`update` accepted any function and any object that shares no field with the model as its object form, and the call ran as `update({})`, changing nothing". The last paragraph has the agent tell the user "that before the upgrade it changed nothing".
 - **What is wrong:**
@@ -74,7 +74,7 @@ Maintained by the reviewer. The orchestrator writes only "Subagent IDs" and "Orc
 
 ### F4 — low — the function detection fires on every Mongo ORM `update` callback
 
-**Status: open (round 4).**
+**Status: closed in round 5** by `c576f42e1f6f2`.
 
 - **Where:** the same two files, `detection.matches` of `orm-update-function-on-model-without-relations`: `'\.update\(\s*(?:async\s+)?(?:\([^()]*\)|[\w$]+)\s*=>'`.
 - **What is wrong:** the Mongo ORM's `update` takes `(u) => [ …operators ]`, and the pattern matches every such call. The skill asks a predicate to be tested against the nearest false positive.
@@ -84,6 +84,19 @@ Maintained by the reviewer. The orchestrator writes only "Subagent IDs" and "Orc
   - The rest are the SQL ORM callback tests this project added, on models with relations, and the upgrade detection test.
   - The other patterns hit nothing in the tree. At `7203ec41c55a4`, `Parameters<[^>]*update[^>]*>\[0\]\[` hits the four port-test lines (1, 1, 2), and it does not hit `Parameters<typeof users.update>[0]` in `nested-mutations.test.ts`, which keeps compiling.
 - **Change wanted:** exclude the array form, for example by not matching when `=>` is followed by `\s*\[`. Test it against `carts.ts` and against a true positive such as `.update(() => ({ name: 'x' }))`. The SQL builder's form cannot be told apart by text. The body may say that the agent checks the call is on an ORM collection of a model without relations before it reports.
+
+### F5 — low — the fragment says every held object with a key that is not a field no longer compiles
+
+**Status: open (round 5).**
+
+- **Where:** `upgrade-instructions/pending/orm-update-callback/app/instructions.md` and `…/extension/instructions.md`, change `orm-update-function-on-model-without-relations`: the `summary` ("An object held in a variable with a key that is not a field compiled and failed with `ORM.FIELD_UNKNOWN`; it no longer compiles") and the body's second bullet ("An object held in a variable, with a key that is not a field of the model, … Now it does not compile").
+- **What is wrong:** only an object that has no field of the model stops compiling. An object held in a variable that has a field of the model beside a key that is not one shares a property with the model's type, so TypeScript accepts it now as it did before. It compiled before and compiles now, and fails at run time with `ORM.FIELD_UNKNOWN` both times.
+  - The agent finds these calls by the new type error. So the report sentence it gives the user is right for every call it finds, and no edit follows.
+  - The two sentences only over-claim what changed.
+- **Evidence:** scratch type test on `Collection<TestContract, 'Comment'>` at HEAD (deleted):
+  - `const held = { body: 'x', nope: 1 }; comments.where({ id: 1 }).update(held)` compiles;
+  - `const held = { nope: 1 }; …update(held)` is refused (TS2345).
+- **Change wanted:** in both sentences of both copies, say "with no field of the model" (or "whose keys are none of the model's fields") instead of "with a key that is not a field".
 
 ## Round notes
 
@@ -329,3 +342,65 @@ Checked with `git grep -n "projects/"` over those paths.
 **Verdict for dispatch 3:** ANOTHER ROUND NEEDED. F3 (should-fix) is in the upgrade fragment's text; F2 and F4 (low) are one README clause and one detection pattern.
 
 **Verdict for the slice:** not yet SATISFIED. Everything I can verify is met apart from dispatch 3's findings: the type, unit, integration and live tests, the type-test constraint, the `projects/` check and the line budget so far. Once F2 to F4 are closed, the slice depends only on the orchestrator's whole integration run and final line count.
+
+### Round 5 (dispatch 3 fixes and slice)
+
+**Scope.** `git show c576f42e1f6f2 381cf89e04315`: the upgrade fragment, both audience copies; and the README. The two copies differ only in the lines they already differed in (the example type in `orm-update-first-parameter-field` and the package sentence). The F3 and F4 changes are identical in both.
+
+**F3, sentence by sentence.**
+- **A function:** "`update(() => 5)` ran as `update({})`: it read the row and changed nothing" is true. A function has no own enumerable key, so `parseMutationInput` finds nothing and `updateFirstGraph` takes the `bare` path, one `SELECT`. The implementer also ran it on the base. "Now it is the callback form: it is called, its result is type-checked, and the values it returns are written" is true. The report sentence ("changed nothing … now it writes the values the function returns, or does not compile") covers both outcomes: a callback that type-checks, and one such as `() => 5` or an `async` arrow, whose result does not type-check.
+- **An object:** "compiled (an object literal was already refused) and failed at run time with `ORM.FIELD_UNKNOWN`. Now it does not compile" is true for an object that has no field of the model. The report sentence ("failed with `ORM.FIELD_UNKNOWN` … now it does not compile") is true for every object the agent finds, because it finds them by the new type error. The general statement over-claims for an object that also has a field: it compiles now as before (F5).
+- No sentence leads to an edit. "A call that no longer compiles must not be changed to compile" stays. F3 is closed.
+
+**F4.**
+- The pattern is now `\.update\(\s*(?:async\s+)?(?:\([^()]*\)|[\w$]+)\s*=>(?!\s*\[)`, the same in both copies and the same as the run. Run over the tracked `*.ts, *.tsx, *.mts, *.cts` files with `new RegExp(pattern)` on the whole file, it hits 10 files:
+  - 5 SQL query builder files (two `sql-builder` runtime tests, the playground `mutations.test-d.ts`, the two `client-takes-contract-value` migration fixtures);
+  - 5 files of this slice.
+  - No Mongo file is hit.
+- On samples, it still matches:
+  - an arrow whose body starts on the next line (`.update(\n  (t) =>\n    ({ … }))`);
+  - a block body;
+  - an `async` arrow, a bare parameter, `() =>`, a typed parameter.
+- It no longer matches `(u) => [ … ]`, on one line or two.
+- An SQL ORM callback that returns an array is a type error, so no ORM call that the change concerns is dropped.
+- The prose now names the SQL query builder's `table.update(callback)` and tells the agent to check that a call is on an ORM collection of a model without relations before reporting it. F4 is closed.
+
+**F2.**
+- **New sentence:** "In `update`, a relation callback that sets the record's foreign key, such as a to-one `connect`, adds that assignment to the same `UPDATE`, after the update defaults."
+- **By code:**
+  - In `addBeforeWrite` (`statement-graph/nested-mutations.ts:282-339`), a parent-owned `connect` or `create` becomes a key payload (`keys`). `Update.execute` appends it after the statement's `SET` (`{ ...this.ast.set, ...payload }`), so it comes after the defaults.
+  - An unconditional `disconnect` writes `null` into `nullColumns`. `withUpdateDefaults` (`statement-graph/storage-rows.ts`) builds `{ ...set, ...before.nullColumns }` and then adds the defaults, so that `null` comes before them.
+  - A conditional `disconnect` (with criteria) and `delete` send a separate `UPDATE` or statement after the write.
+- **By run.** A scratch PGlite test (`test/integration/test/sql-orm-client/zz-review-probe.test.ts`, deleted with its snapshot) used the `nested-update-defaults.test.ts` contract (`Article` with `updatedAt` `.onUpdate(gen.now())` and a `belongsTo` `author`), with `update((a) => ({ title: a.title, author: … }))`:
+  - `connect({ id: 2 })`: `SET "title" = "ud_articles"."title", "updated_at" = $1, "author_id" = $2`
+  - `create({ id: 3, name: 'E' })`: `SET "title" = "ud_articles"."title", "updated_at" = $1, "author_id" = $2`
+  - `disconnect()`: `SET "title" = "ud_articles"."title", "author_id" = $1, "updated_at" = $2`
+- **Conclusion:** the sentence is true for `connect` and to-one `create`. A `disconnect` also sets the record's foreign key, to `null`, in the same `UPDATE`, but before the update defaults. Read as the category it names, the sentence claims the wrong position for it.
+- **Change wanted:** name the operations, for example "a to-one `connect` or `create` adds the foreign key it sets to the same `UPDATE`, after the update defaults; a to-one `disconnect` without criteria adds the `null` before them". Or drop the position and say only that these operations add assignments to the same `UPDATE`. F2 stays open, low.
+
+**Nothing else new in the two commits.** The README change is one sentence. The fragment's other two changes are unchanged.
+
+**Integration files.**
+- `wip/integration-slice.log` (written 13:18, after the two fix commits at 13:15): one `vitest run` of the 12 files the amended done condition names, ending `Test Files 12 passed (12)`, `Tests 167 passed (167)`, `Type Errors no errors`, `exit 0`:
+  - the nine `test/sql-orm-client/` files `update-callback`, `unique-key-writes-sqlite`, `update`, `nested-mutations`, `nested-mutations-sqlite`, `without-returning-sqlite`, `nested-update-defaults`, `nested-update-defaults-sqlite` and `nested-foreign-key-with-callback`;
+  - the three edited port files.
+- The open findings are documentation only and do not invalidate the run.
+
+**Final scoreboard (amended slice spec).**
+
+| Done condition | State |
+|---|---|
+| Plain value, column copy and `fns.raw` on Postgres, SQLite, MySQL and MariaDB; whole row with explicit `select`; one `UPDATE` | met |
+| Relation callback beside an expression on Postgres | met |
+| MySQL refusal of a key column set by an expression, before any statement | met |
+| Seven negative type tests, each failing when its check is removed | met |
+| On a model without relations, the three negative type tests, failing when the change is reverted | met |
+| No existing type test changes other than the four port-test lines | met (unchanged since round 4; the fix commits touch no test) |
+| The integration files that cover the change pass on the final commit | met at `381cf89e04315` (log above) |
+| At most 1,000 changed lines | 767 at `381cf89e04315`; the final count is the orchestrator's |
+
+**For the orchestrator.** Round 4 items 1 to 3 stand for the operator: the JSDoc of `update` and `updateAll`, the intercepted-call note, and the `api:compat` outcome on CI. F2 and F5 are one-phrase documentation fixes. Re-running the integration files is not needed for them; `pnpm check:upgrade-coverage --mode pr --prev 7203ec41c55a4 --head HEAD` and `pnpm lint:doc-links` are enough.
+
+**Verdict for dispatch 3:** ANOTHER ROUND NEEDED. F3 and F4 are closed; F2 (narrowed) and F5 are open, both low.
+
+**Verdict for the slice:** every done condition of the amended spec is met. The slice is SATISFIED once F2 and F5 are fixed. Both are documentation phrases, and no code or test depends on them.
