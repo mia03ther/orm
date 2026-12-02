@@ -23,9 +23,9 @@ Maintained by the reviewer. The orchestrator writes only "Subagent IDs" and "Orc
 | On MySQL, a key column set by an expression is refused with `ORM.CAPABILITY_MISSING` before any statement | met in dispatch 2 (MySQL and MariaDB, `orm-writes.ts`) |
 | Negative type test for each listed rejection | met: all seven exist and each fails when its check is removed (codec and nullable re-checked by the reviewer) |
 | On a model without relations, negative type tests for an unknown key, a wrong plain value and a column of another codec, each failing when the change to `MutationUpdateInput` is reverted | met in round 2 (all three, and the `() => 5` test, fail with the fix reverted) |
-| No existing type test changes, other than the four port-test lines | met: re-checked in round 6 on the rebased branch; `git diff --stat 93238f150c4d4 HEAD -- '*.test-d.ts' 'test/integration/test/ports'` lists only the new `update-callback.types.test-d.ts` and the three port files (4 lines) |
-| The integration files that cover the change pass locally on the final commit (amended 2026-12-02) | met on the rebased branch at `c504ab34eeaee`: `wip/integration-r3.log` (13:32, after the last commit at 13:26) runs the 12 files the amended condition names, 167 passed, exit 0. The live-test package also passes on both servers (`wip/live-r3.log`: 184 passed, 1 skipped). |
-| At most 1,000 changed hand-written lines (against `7203ec41c55a4`, after the rebase against `93238f150c4d4`) | met: 757 at `c504ab34eeaee` (729 insertions, 28 deletions, without `projects/` and `api.txt`); the final count is the orchestrator's |
+| No existing type test changes, other than the four port-test lines | met: re-checked in round 7 against `c65be4d0ca6a5`; `git diff --stat c65be4d0ca6a5 HEAD -- '*.test-d.ts' 'test/integration/test/ports'` lists only the new `update-callback.types.test-d.ts` and the three port files (4 lines) |
+| The integration files that cover the change pass locally on the final commit (amended 2026-12-02) | met at `1cd7615804c7e` on `c65be4d0ca6a5`: `wip/integration-r4.log` (13:53, after the last commit at 13:46) runs the 12 files the amended condition names, 167 passed, exit 0. The live-test package also passes on both servers (`wip/live-r4.log`: 186 passed, 1 skipped). |
+| At most 1,000 changed hand-written lines (against `7203ec41c55a4`, after the rebases against `origin/main`) | met: 757 at `1cd7615804c7e` against `c65be4d0ca6a5` (729 insertions, 28 deletions, without `projects/` and `api.txt`) |
 
 ## Findings log
 
@@ -46,7 +46,7 @@ Maintained by the reviewer. The orchestrator writes only "Subagent IDs" and "Orc
 
 ### F2 — low — the README's order of assignments leaves out what `update`'s relation callbacks add
 
-**Status: open after round 6, low.** `7b2f40e1bcc03` places `connect`, `create` and `disconnect()` correctly. Its leading clause ("a relation callback that sets the record's foreign key adds that assignment to the same `UPDATE`") is still false for a to-one `disconnect` with criteria, which sets the foreign key in a second `UPDATE`; see "Round 6".
+**Status: closed in round 7** by `1cd7615804c7e`.
 
 - **Where:** `packages/3-extensions/sql-orm-client/README.md:152` (the paragraph "The assignments are sent in the order the callback returns them, followed by the model's update defaults"). The merge in `61c228e90f949` made the paragraph cover `update`.
 - **What is wrong:** for `update`, a relation callback can add assignments to the same `UPDATE`.
@@ -471,3 +471,59 @@ Checked with `git grep -n "projects/"` over those paths.
 **Verdict for dispatch 3:** ANOTHER ROUND NEEDED, for F2's leading clause only (low; one sentence of the README). F5 is closed.
 
 **Verdict for the slice:** every done condition is met at `c504ab34eeaee`. The slice is SATISFIED once F2's sentence is limited to the operations it lists. That change touches no code or test and needs no re-run beyond `pnpm lint:doc-links`.
+
+### Round 7 (confirmation after the second rebase)
+
+**F2: closed.**
+- `1cd7615804c7e` changes one README sentence: "In `update`, a to-one `connect` or `create` adds the foreign key it sets to the same `UPDATE`, after the update defaults, a to-one `disconnect()` without criteria adds its `null` before them, and a `disconnect` with criteria sets the foreign key in a second `UPDATE` after the first."
+- Each clause matches a PGlite run from round 5 or 6 and the code: the key payload in `Update.execute`; `nullColumns` in `withUpdateDefaults`; `isConditionalUnlink` → `addConditionalUnlink`.
+- All findings F1 to F5 are now closed.
+
+**The second rebase.**
+- `git range-diff 93238f150c4d4..pre-rebase-2-update-callback c65be4d0ca6a5..HEAD`:
+  - 19 commits are `=`;
+  - one is `>` (`1cd7615804c7e`, new);
+  - one is `!`: the API commit, now `1f1d813ee126a`. Its own `+`/`-` lines in `api.txt` are identical before and after (compared with `diff`). Only the surrounding context changed, because #31296 rewrote neighbouring lines such as `Equality`.
+- **#31296 beside this slice:**
+  - `exports/index.ts`: #31296 moved `FunctionCondition` to a re-export from `@internal/sql-relational-core/functions`. This slice's `MutationUpdateValues` export is still there; no export is lost.
+  - `types.ts`: #31296 changed `Condition` and `OrmLogicalFunction`. This slice's `ScalarValueFields`, `MutationUpdateValues`, `ExactMutationUpdateValues` and `UpdateRelationFields` are unchanged.
+  - README: I read "Functions and indexes in callbacks" (where #31296 rewrote the `fns` bullet into sub-bullets) and "Updating with expressions" whole. No sentence is doubled or lost.
+- Size: 757 against `c65be4d0ca6a5`, without `projects/` and `api.txt`.
+
+**Slice 1 against this slice's text.** Scratch type test `test/integration/test/sql-orm-client/zz-review-probe.test-d.ts` on #31296's own `boolean-sqlite` contract, deleted:
+- `update((account, { fns }) => ({ active: fns.gt(account.id, 1), admin: fns.and(account.active, account.id.eq(1)) }))` compiles.
+- `update((account) => ({ admin: account.id.eq(1) }))` and the same with `updateAll` are refused: an ORM comparison is typed `AnyExpression`, not an expression of the boolean codec.
+- `update(() => ({ active: 'yes' }))` is refused.
+- So these sentences stay true:
+  - the skill reference's "A value is a plain value, another field of the same codec, an `fns` result of the field's codec, or `fns.raw` … A field comparison such as `p.views.gt(100)` is not a value";
+  - the README's "the result of an `fns` function whose result has the field's codec";
+  - the README's "These are not checked: the values of an expression that has no input type … only its codec and nullability are checked". An `fns` condition's codec and nullability are checked, as #31296's `boolean-sqlite.test-d.ts` shows for `updateAll`.
+- The upgrade fragment says nothing about conditions.
+- A mock-runtime probe of `updateAll` with `fns.eq(x.pinned, true)` (deleted) sent `SET "pinned" = "notes"."pinned" = $1`. The condition is rendered as SQL, not bound, because it has `buildAst`.
+- **A note on a misleading fixture.** In the package's `collection-methods` fixture, `Memo.pinned` is typed `any` in `MutationUpdateValues` (a string compiles for it). There, `x.pinned.eq(true)` also compiles, and at run time its AST node is bound as a parameter (`SET "pinned" = $1` with a `BinaryExpr` in the params). That is the fixture's loose typing acting as a cast. With a typed contract the call is refused (above). Not a finding.
+
+**Final scoreboard (amended slice spec), at `1cd7615804c7e`.**
+
+| Done condition | State |
+|---|---|
+| Plain value, column copy and `fns.raw` on four databases; whole row with explicit `select`; one `UPDATE` | met |
+| Relation callback beside an expression on Postgres | met |
+| MySQL refusal of a key column set by an expression, before any statement | met |
+| Seven negative type tests, each failing when its check is removed | met |
+| On a model without relations, three negative type tests failing when the change is reverted | met |
+| No existing type test changes other than the four port-test lines | met (against `c65be4d0ca6a5`) |
+| The integration files that cover the change pass on the final commit | met (`wip/integration-r4.log`, 12 files, 167 passed; written after `1cd7615804c7e`) |
+| At most 1,000 changed lines | met: 757 |
+
+**For the orchestrator.**
+1. Since #31296, an `fns` condition is accepted as a value for a boolean field in an `update` callback as well as in `updateAll`, by the type and at run time (rendered as SQL). No test of this slice covers it for `update`. The project plan gives conditions as values to slice 8, which should cover `update` too.
+   - The rendered `SET "pinned" = "notes"."pinned" = $1` has no parentheses around the comparison. Postgres and MySQL parse the right-hand side as one expression. Slice 8's tests on each target are the place to confirm it.
+2. Items for the pull request, standing from rounds 4 and 6:
+   - the break records CI's `API compatibility` job prints;
+   - the description's `## API changes`, naming `@prisma/orm-family-sql`;
+   - the operator's choice on the JSDoc of `update` and `updateAll`;
+   - the intercepted-call note.
+
+**Verdict for dispatch 3:** SATISFIED.
+
+**Verdict for the slice:** SATISFIED.

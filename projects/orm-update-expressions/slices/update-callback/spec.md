@@ -1,7 +1,7 @@
 # Slice spec — single-row `update` takes a callback
 
 **Project:** [`orm-update-expressions`](../../spec.md), slice 5 of the [plan](../../plan.md).
-**Branch:** `worktree/update-expressions-update-callback`, stacked on slice 4 (pull request #31299) at commit `7203ec41c55a4` until that merges, then rebased onto `origin/main`. The pull request for this slice is not opened before that rebase.
+**Branch:** `worktree/update-expressions-update-callback`. It was built on slice 4 (pull request #31299) at commit `7203ec41c55a4`, and rebased onto `origin/main` on 2026-12-02 after #31299 merged, and again after slice 1 (#31296) merged. Diffs are measured against `origin/main`.
 
 ## At a glance
 
@@ -151,7 +151,7 @@ All rows were measured in the spike on a prototype, unless a row says otherwise.
 - [ ] On a model without relations, a negative type test exists for an unknown key, a wrong plain value and a column of another codec returned from an `update` callback, and each fails when the change to `MutationUpdateInput` is reverted.
 - [ ] No existing type test changes, other than the four port-test lines.
 - [ ] The integration files that cover the change pass locally on the final commit: the files this slice adds tests to, the three port-test files it edits, and the existing files that run single-row `update` with nested writes and without `RETURNING`. The whole suite is not run locally: the repository's rule and a hook of this session refuse it, and the operator confirmed on 2026-12-02 that a full local run is not wanted. The merge queue runs the whole suite.
-- [ ] The diff against `7203ec41c55a4` is at most 1,000 changed hand-written lines. The plan estimates 450; the estimate after the spike is 620. `projects/` and the generated `api.txt` are not counted. The orchestrator measures after every dispatch and tells the operator as soon as the total is likely to exceed 1,000.
+- [ ] The diff against the base (`7203ec41c55a4` before the rebase, `origin/main` after it) is at most 1,000 changed hand-written lines. The plan estimates 450; the estimate after the spike was 620, and the slice ended at 757. `projects/` and the generated `api.txt` are not counted. The orchestrator measures after every dispatch and tells the operator as soon as the total is likely to exceed 1,000.
 
 ## Open questions
 
