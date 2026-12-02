@@ -17,14 +17,14 @@ Maintained by the reviewer. The orchestrator writes only "Subagent IDs" and "Orc
 
 | Done condition (slice spec) | State |
 |---|---|
-| `update` with a callback runs on Postgres, SQLite, MySQL and MariaDB, returns the updated row, one `UPDATE` carries the assignments | open |
-| A relation callback beside an expression runs on Postgres | open |
-| On MySQL, a key column set by an expression is refused with `ORM.CAPABILITY_MISSING` before any statement | open |
+| `update` with a callback runs on Postgres, SQLite, MySQL and MariaDB, returns the updated row, one `UPDATE` carries the assignments | met in dispatch 2 (`7e5b16a17c641`, `3687ff75b5c95`; re-run by the reviewer in round 3) |
+| A relation callback beside an expression runs on Postgres | met in dispatch 2 (PGlite, `update-callback.test.ts`) |
+| On MySQL, a key column set by an expression is refused with `ORM.CAPABILITY_MISSING` before any statement | met in dispatch 2 (MySQL and MariaDB, `orm-writes.ts`) |
 | Negative type test for each listed rejection | met: all seven exist and each fails when its check is removed (codec and nullable re-checked by the reviewer) |
 | On a model without relations, negative type tests for an unknown key, a wrong plain value and a column of another codec, each failing when the change to `MutationUpdateInput` is reverted | met in round 2 (all three, and the `() => 5` test, fail with the fix reverted) |
 | No existing type test changes, other than the four port-test lines | met: `1a631b0404789` changes only the new file `update-callback.types.test-d.ts` |
 | The whole integration suite passes locally on the final commit | open |
-| At most 1,000 changed hand-written lines against `7203ec41c55a4` | on track: 452 after dispatch 1 (433 insertions, 19 deletions) |
+| At most 1,000 changed hand-written lines against `7203ec41c55a4` | on track: 636 after dispatch 2 (616 insertions, 20 deletions, at `3687ff75b5c95`) |
 
 ## Findings log
 
@@ -135,3 +135,62 @@ Maintained by the reviewer. The orchestrator writes only "Subagent IDs" and "Orc
 2. Round 1 items 2 (JSDoc of `update` and `updateAll`) and 3 (the object form's old acceptance of a function, now named in "API changes") stand; item 1 is resolved by the fix.
 
 **Verdict for dispatch 1:** SATISFIED. F1 is closed, and no new finding.
+
+### Round 3 (dispatch 2)
+
+**Scope.** `git show 7e5b16a17c641 3687ff75b5c95`, tests only:
+- `test/integration/test/sql-orm-client/update-callback.test.ts`: two PGlite tests.
+- `unique-key-writes-sqlite.test.ts`: one SQLite test.
+- `packages/3-targets/mysql/3-live-tests/test/suites/orm-writes.ts`: two tests, run on MySQL and MariaDB.
+
+No source change. 183 insertions and 1 deletion against `ac8d6e91a5a7e`, and 636 changed lines for the slice at `3687ff75b5c95`. The uncommitted dispatch 3 files in the worktree were not reviewed.
+
+**Runs.**
+- From `test/integration`: `pnpm test test/sql-orm-client/update-callback.test.ts test/sql-orm-client/unique-key-writes-sqlite.test.ts`. 2 files and 9 tests passed: 3 in `update-callback.test.ts`, 6 in the SQLite file.
+- From `packages/3-targets/mysql/3-live-tests`, with the given `MYSQL_URL` and `MARIADB_URL`: `pnpm test test/mysql/orm-writes.live.test.ts test/mariadb/orm-writes.live.test.ts`. 2 files and 38 tests passed. A second run with `-t callback --reporter=verbose` showed the callback tests running on both servers and the rest skipped. I did not re-run the whole live package; the implementer reports 184 tests.
+
+**Done conditions.**
+- **Four databases, returned row, one `UPDATE`.** Each of the PGlite, SQLite and MySQL/MariaDB tests calls `select(…)` before `update`. Each asserts the returned row whole, the full list of statements, and the stored rows of the table.
+  - PGlite and SQLite send one `UPDATE … RETURNING`, and PGlite's params are `[literal('Edited'), literal(1)]`.
+  - MySQL and MariaDB send `SELECT` of the key, the one `UPDATE` with the three assignments, then `SELECT` of the row by key. These are the three rows of the spec's table "What the call sends".
+  - The SQLite test also sets the key column by `fns.raw` and gets the new key (11) back through `RETURNING`.
+- **Relation callback beside an expression on Postgres.** `name: u.email` beside `posts.create([…])`: `UPDATE … SET "name" = "users"."email" … RETURNING …`, then the `INSERT` with the parent key as a parameter. The stored `users` and `posts` rows are asserted.
+- **MySQL refusal.** `id: fns.raw\`${note.id} + 10\``: the rejection has `code: 'ORM.CAPABILITY_MISSING'`, `sent` is `[]`, and the stored rows are unchanged.
+
+**What makes each test fail.**
+- **PGlite, plain value + column + raw SQL:**
+  - The callback not run: `update` becomes `update({})`, one `SELECT` and the row unchanged.
+  - An expression bound as a parameter: the SQL loses `"posts"."views"`, and params gain an object.
+  - A plain value rendered inline: params lose `'Edited'`.
+  - A change to the statements sent: the `sent` assertion fails.
+- **PGlite, relation callback:**
+  - Relation callbacks dropped from the returned object, or routed through a scalar-only path: no `INSERT`, no stored post.
+  - The column copy bound as a parameter, or the callback not run: SQL or stored `name` differ.
+- **SQLite:** the same three changes as the first PGlite test. The plain value shows as `?1` in the asserted SQL.
+- **MySQL/MariaDB update:**
+  - The callback not run: only a `SELECT`.
+  - An expression bound: `\`summary\` = \`Note\`.\`body\`` and `+ 10` vanish from the SQL.
+  - A change to the three-statement path: `sent` differs.
+  - The assignments are ordered `summary = body` before `body = ?`. Both servers evaluate `SET` left to right with already-assigned values, so `summary` is `'a'` on both. A reorder of the assignments would change the asserted SQL first.
+- **MySQL/MariaDB refusal:**
+  - The key-column check removed from `Update.checkIfCanRun` (`statement-graph/update.ts:63-86`): the `SELECT` and `UPDATE` are sent and the row changes.
+  - The callback not run: no rejection.
+  - The expression bound as a parameter: the assignment is a `param-ref`, the check does not fire, and statements are sent.
+  - **Could the same code come from another check?** I read the other `ORM.CAPABILITY_MISSING` sources:
+    - inserts: `written-keys.ts` `generatedKeyColumn`, `own-values.ts`
+    - the upsert conflict target: `collection-graphs.ts:579`
+    - prepared reads with includes: `include-strategy.ts`
+    - the capability asserts of `collection-contract.ts`: returning-only methods, `onConflict` skip, `distinctOn`, lock
+  - None is on the path of `where({ id }).update(callback)` without includes, and the update test above runs the same model and filter on the same servers without a refusal. The assertion pins only the code, not the message that names key column `"id"`. That is the same as slice 4's neighbouring `updateAll` test (line 445) and the dispatch 1 unit test. Today no other check can produce it on this path; not a finding.
+
+**Comparison with neighbours.**
+- Each new test is built like its slice 4 neighbour, with the same assertions:
+  - PGlite: SQL with params, and stored rows from raw SQL.
+  - SQLite: SQL strings and `everyUser`.
+  - Live: the recorder, and `stored` read through the ORM.
+- The live update test reads `stored` with `orderBy(…).all()` and no `select`, as slice 4's test at line 421 does. The model has exactly the four asserted fields.
+- No assertion is weaker than its neighbour's. No test repeats another in this slice: the PGlite tests are the database runs of the dispatch 1 mock tests, which the done conditions ask for. Test names have no "should" and do not mention `SET` evaluation order.
+
+**For the orchestrator.** None new. Round 2's items stand for dispatch 3: the TS2344 note in "API changes" and the upgrade fragment, and the JSDoc of `update` and `updateAll`.
+
+**Verdict for dispatch 2:** SATISFIED. No findings.
