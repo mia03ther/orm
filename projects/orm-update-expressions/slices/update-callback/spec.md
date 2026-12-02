@@ -1,0 +1,170 @@
+# Slice spec — single-row `update` takes a callback
+
+**Project:** [`orm-update-expressions`](../../spec.md), slice 5 of the [plan](../../plan.md).
+**Branch:** `worktree/update-expressions-update-callback`, stacked on slice 4 (pull request #31299) at commit `7203ec41c55a4` until that merges, then rebased onto `origin/main`. The pull request for this slice is not opened before that rebase.
+
+## At a glance
+
+```ts
+const post = await db.Post.where({ id }).update((p, { fns }) => ({
+  slug: p.title,                                         // another column of the same codec
+  title: 'New title',                                    // plain value
+  views: fns.raw`${p.views} + 1`.returns('pg/int4@1'),   // raw SQL with a declared codec
+}));
+
+const user = await db.User.where({ id }).update((u) => ({
+  name: u.email,
+  posts: (posts) => posts.create([{ id: 10, title: 'First', views: 0 }]),
+}));
+```
+
+`update` returns the updated row, or `null` when no row matched, as the object form does. The values go into the one `UPDATE` that the object form sends, with a bound parameter for a plain value and SQL for an expression. The object form, `update({ title: 'New title' })`, compiles and behaves as before.
+
+## Chosen design
+
+### Signature
+
+`update` keeps one signature. The `data` parameter becomes a union of the object form and the callback, and the method gains a second type parameter, `Values`, as `updateAll` did in slice 4.
+
+```ts
+async update<Self extends HasWhere, Values>(
+  this: Self,
+  data:
+    | MutationUpdateInput<TContract, ModelName, State['nsId']>
+    | ((
+        model: VariantAwareModelAccessor<TContract, ModelName, State['variantValue'], State['nsId']>,
+        tools: ModelCallbackTools<TContract, ModelName, State['nsId']>,
+      ) => ExactMutationUpdateValues<Values, TContract, ModelName, State['nsId']>),
+  configure?: (meta: MetaBuilder<'write'>) => void,
+): Promise<CollectionRowOf<Self & HasRow<CollectionRowOf<this>>> | null>;
+```
+
+The return type does not change. The callback receives the two arguments the `updateAll` callback receives.
+
+### Types
+
+Two new types in `types.ts`:
+
+- `MutationUpdateValues<TContract, ModelName, NsId>` is the object an `update` callback may return: each scalar field as `ScalarUpdateValues` has it (a plain value or an expression checked on codec id, nullability and input type), and each relation as `MutationUpdateInput` has it (a relation callback). It is built the way `MutationUpdateInput` is built: `ClosedWhenEmpty<scalar value fields & WithoutDiscriminator & RelationMutationFields<…, 'update', NsId>>`. It is exported from `exports/index.ts` beside `MutationUpdateInput`; the operator chose the export in this session.
+- `ExactMutationUpdateValues<Values, …>` rejects a key that is neither a scalar field nor a relation, in the manner of `ExactUpdateValues`. It is not exported.
+
+The mapped type of scalar value fields inside `ScalarUpdateValues` moves into a private type that both `ScalarUpdateValues` and `MutationUpdateValues` use. The spike's prototype intersected `ScalarUpdateValues` itself with the relation fields; for a model with relations and no scalar fields, `ScalarUpdateValues` is `Record<string, never>`, and the intersection would refuse every relation key. `ScalarUpdateValues` and `ExactUpdateValues` keep their names, parameters and meaning, because slices 6 and 7 build on them in parallel.
+
+### Run time
+
+1. `#update` resolves `data` through the existing `#updateData` before `parseMutationInput`. `#updateData` accepts `MutationUpdateInput` beside `ScalarUpdateInput`.
+2. The returned object follows the object form's path unchanged: `parseMutationInput` separates relation callbacks from scalar values, `updateFirstGraph` builds the statements, and `updateAst` (slice 4) emits SQL for a value with a `buildAst` method and a bound parameter for every other value.
+
+Measured in the spike: nothing else changes for an expression to reach `SET`. `updateFirstGraph`, `nested-mutations.ts` and `relation-mutator.ts` are not edited.
+
+The callback runs inside the ORM call (`runOrmCall`), before the relation callbacks and before any statement or transaction. An error thrown in it rejects the promise `update` returns.
+
+### What the call sends
+
+| Database | Statements |
+|---|---|
+| With `RETURNING` (Postgres, SQLite), filter on a unique key | one `UPDATE … RETURNING` |
+| With `RETURNING`, another filter | `SELECT` of the first matching row's key, then `UPDATE … RETURNING` |
+| Without `RETURNING` (MySQL, MariaDB) | `SELECT` of the key, `UPDATE`, `SELECT` of the row by key |
+
+These are the object form's statements. Measured on PGlite and SQLite, and for the third row on the mock runtime; the MySQL and MariaDB run is part of this slice.
+
+### README, skill reference, API record, upgrade instructions
+
+- `packages/3-extensions/sql-orm-client/README.md`, section "Updating with expressions": `update` is named beside `updateAll` and `updateAndCount`, with an example that has a relation callback beside an expression, when the callback runs, and the key-column refusal for `update`. The sentence "`update`, `upsert` and the nested writes of a relation take the object form only" keeps `upsert` and the nested writes. The `doc-review` skill runs on the changed text.
+- `skills/prisma-8/references/queries-postgres.md`: the sentence "Only `updateAll` and `updateAndCount` take the callback" is corrected.
+- `api.txt` of the packages that publish the ORM client is regenerated.
+- One upgrade-instructions fragment (`extension` and `app`) for the two changes named under "API changes" below.
+
+### API changes (for the pull request)
+
+- `update` takes a callback, and has a second type parameter, so a call with one explicit type argument stops compiling.
+- New export `MutationUpdateValues`.
+- A type that reads a field from the first parameter of `update`, such as `Parameters<Db['public']['Parent']['update']>[0]['childrenOpt']`, stops compiling, because the parameter is a union with a function. `MutationUpdateInput<Contract, 'Parent'>['childrenOpt']` names the same type. No document, README, skill or example recommends the first form; four lines in three port tests use it and are rewritten. The operator chose this in this session over two overloads.
+
+## Coherence rationale
+
+The slice is one function gaining the form its two siblings gained in slice 4, through the same helper and the same run-time path. A reviewer reads one changed signature, one type that joins two existing ones, a two-line run-time change, and the tests. The four rewritten port-test lines belong to it because the signature change is what breaks them.
+
+## Scope
+
+**In:**
+
+- The signature of `Collection.update` and the callback branch in `#update`.
+- `MutationUpdateValues`, `ExactMutationUpdateValues` and the shared private type of scalar value fields, in `types.ts`; the export.
+- Type tests, unit tests against the mock runtime, integration tests on Postgres and SQLite, live tests on MySQL and MariaDB.
+- The four port-test lines under `test/integration/test/ports/engines/writes/nested_mutations/`.
+- README, skill reference, `api.txt`, upgrade instructions.
+
+**Out:**
+
+- The nested `update` and `updateAll` of a relation callback (slice 6); `relation-mutator.ts` and `nested-mutations.ts` are not edited. Inside an `update` callback's relation callbacks, nested writes take the object form, as today.
+- Reading a field stored in a variant's own table (slice 7).
+- Conditions and numeric operations as values (slices 2, 3, 8, 10), a relation's `count()` as a value (slice 11), and the integration test of the project spec's first "At a glance" call, which the plan gives to whichever of slices 5, 8 and 10 merges last.
+- `upsert`.
+- Any change to what `update` sends or returns in the object form.
+
+## Contract impact
+
+None.
+
+## Adapter impact
+
+None.
+
+## ADR pointer
+
+This slice writes no ADR. ADR 265's statement that `ReturnType` of a write gives the row stays true: the `ReturnType` assertions on `update` in `collection-guards.types.test-d.ts` pass unchanged with the prototype.
+
+## Pre-investigated edge cases
+
+All rows were measured in the spike on a prototype, unless a row says otherwise.
+
+| Case | Behaviour in this slice |
+|---|---|
+| A relation callback in the returned object, beside scalar values or alone | Compiles. The mutator has the type the object form gives it, for a one-to-many, a one-to-one and a many-to-one relation, and a mistake inside the relation callback is reported inside it. |
+| A relation key with a value that is not a callback | Compile error on the property. |
+| An unknown key alone, beside a valid field, or beside a relation callback | Compile error. |
+| A column of another codec, a nullable expression for a non-null field, `fns.raw` of another codec, a wrong plain value, `null` for a non-null field, the discriminator | Compile errors, with the messages slice 4 has for `updateAll`. |
+| `() => ({})` | Same statement and result as `update({})`: one `SELECT`, and the row unchanged. |
+| A key column set by an expression without `RETURNING` | Refused with `ORM.CAPABILITY_MISSING` before any statement, by the existing check in `statement-graph/update.ts`. |
+| The parent's key set by an expression, with a nested `create` on a relation whose rows hold that key | With `RETURNING`, the child's foreign key is the value the `UPDATE` returned. Without it, the same `ORM.CAPABILITY_MISSING` refusal. |
+| The foreign key of a many-to-one relation set by an expression, with a callback on that relation | Compiles, and is refused with `ORM.ARGUMENT_INVALID`, as in the object form. |
+| The discriminator or an unknown field reached through a cast | `ORM.FIELD_IMMUTABLE` and `ORM.FIELD_UNKNOWN`, as in the object form. |
+| An update default | Assignments in the returned order, the update default after them. |
+| A model with relations and no scalar fields | Not measured. The type is built so that relation keys stay allowed; a type test covers it if a fixture with such a model exists, and the dispatch reports it otherwise. |
+| A generic helper that passes `MutationUpdateInput<Contract, M>` to `update` | Keeps compiling. |
+| `Parameters<typeof users.update>[0]` passed back to `update` | Keeps compiling (`nested-mutations.test.ts:734`, `nested-mutations-sqlite.test.ts:763`). |
+| An object-form mistake | Same error code and position. For an unknown key, the type named in the message now ends with the callback type. |
+| A value that reads a field in a variant's own table | Compiles and the database refuses it, as in slice 4, until slice 7. |
+
+## Slice-specific done conditions
+
+- [ ] `update` with a callback that returns a plain value, a column copy and `fns.raw` in one call runs on Postgres, SQLite, MySQL and MariaDB, returns the updated row (asserted whole, with an explicit `select`), and one `UPDATE` carries the assignments.
+- [ ] `update` with a callback that returns a relation callback beside an expression runs on Postgres.
+- [ ] On MySQL, `update` with a callback that sets the key column by an expression is refused with `ORM.CAPABILITY_MISSING` before any statement.
+- [ ] A negative type test, which fails when the check is removed, exists for `update` for each of: a column of another codec, a nullable expression for a non-null field, a column of another enum, an unknown key alone, an unknown key beside a valid field, an unknown key beside a relation callback, and a relation key with a value that is not a callback.
+- [ ] No existing type test changes, other than the four port-test lines.
+- [ ] The whole integration suite (`pnpm test:integration`) passes locally on the final commit, because the pull request's CI does not run it.
+- [ ] The diff against `7203ec41c55a4` is at most 1,000 changed hand-written lines. The plan estimates 450; the estimate after the spike is 620. `projects/` and the generated `api.txt` are not counted. The orchestrator measures after every dispatch and tells the operator as soon as the total is likely to exceed 1,000.
+
+## Open questions
+
+None. The operator settled these in this session:
+
+- The union parameter, as in slice 4; the four port-test lines are rewritten, and the change is named in one line under "API changes" with a short upgrade-instructions entry.
+- `MutationUpdateValues` is exported.
+- The MySQL and MariaDB containers from the root `docker-compose.yaml` may be started for the live tests.
+
+## References
+
+- Project spec: [`spec.md`](../../spec.md), decisions 1 and 2. Plan entry: [`plan.md`](../../plan.md), "Slice 5, `update-callback`".
+- Slice 4: [`../update-all-callback/spec.md`](../update-all-callback/spec.md).
+- Open pull requests that change the single-row `update` path, checked on 2026-12-01 and to be checked again before this slice's pull request opens:
+  - #31299, slice 4: open, approved. This branch starts from it.
+  - #31152, read-back reuse: open, conflicts with `main`. Its rule applies when `update()` sets no field of the record itself. No file in common.
+  - #31153, stacked on #31152: changes the branch of `updateFirstGraph` taken when no field is set, and a README paragraph under "Writes without `RETURNING`". This slice edits neither.
+  - #31119: two lines in `updateFirstGraph` that drop the caller's filter from the `UPDATE` after a nested write, and a README paragraph. It changes `WHERE`, not `SET`.
+  - #31232, draft design: documents only. If it is accepted, `update()` requires a filter on a unique key and a MySQL write returns a key or a count; this slice's tests that filter on another field and its MySQL test of the returned row would be rewritten.
+- [ADR 164](../../../../docs/architecture%20docs/adrs/ADR%20164%20-%20Repository%20Layer.md), updates on a database without `RETURNING`. [ADR 265](../../../../docs/architecture%20docs/adrs/ADR%20265%20-%20A%20collection%20keeps%20its%20class%20through%20the%20chain.md), the return type of the writes.
+- Linear: none, by the operator's choice.
