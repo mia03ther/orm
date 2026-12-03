@@ -229,7 +229,7 @@
     "export": "SupabaseDb",
     "test": "type",
     "kind": "break",
-    "lastRelease": "8.0.0-rc.27",
+    "lastRelease": "8.0.0-rc.28",
     "fingerprint": "0574186aacc47977",
     "reason": "It exposes the ORM client's collections, which changed: `update` also takes a callback that returns the values to set and has a second type parameter, so a call that passes one explicit type argument no longer compiles, and its first parameter is now a union with a function, so a type that reads a field from it, such as `Parameters<typeof collection.update>[0]['posts']`, no longer compiles."
   },
@@ -238,7 +238,7 @@
     "export": "SupabaseSchemasDb",
     "test": "type",
     "kind": "break",
-    "lastRelease": "8.0.0-rc.27",
+    "lastRelease": "8.0.0-rc.28",
     "fingerprint": "104e7a571f55dfe5",
     "reason": "It exposes the ORM client's collections, which changed: `update` also takes a callback that returns the values to set and has a second type parameter, so a call that passes one explicit type argument no longer compiles, and its first parameter is now a union with a function, so a type that reads a field from it, such as `Parameters<typeof collection.update>[0]['posts']`, no longer compiles."
   }
