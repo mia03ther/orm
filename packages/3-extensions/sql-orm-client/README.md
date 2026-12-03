@@ -175,6 +175,7 @@ These are type errors:
 - a property that is neither a scalar field nor a relation of the model, such as a misspelled field;
 - in `updateAll` and `updateAndCount`, a relation, whatever its value;
 - in `update`, a relation set to a value that is not a callback, such as `{ comments: 1 }`;
+- an expression whose type marks it as a list (`many: true`) for a field that is not a list;
 - a relation's `count()`, such as `{ views: p.comments.count() }`, which is [an ordering value for `orderBy`](#ordering-by-a-relation), not an expression;
 - an operation called as a method on a field, such as `{ title: p.title.fullTextHeadline(q) }`; as a value, call the operation through `fns`;
 - the discriminator, the field whose value names a polymorphic model's variant. It is also refused at run time with `ORM.FIELD_IMMUTABLE`, as in the object form.
