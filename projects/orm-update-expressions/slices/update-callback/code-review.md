@@ -23,7 +23,7 @@ Maintained by the reviewer. The orchestrator writes only "Subagent IDs" and "Orc
 | On MySQL, a key column set by an expression is refused with `ORM.CAPABILITY_MISSING` before any statement | met in dispatch 2 (MySQL and MariaDB, `orm-writes.ts`) |
 | Negative type test for each listed rejection | met: all seven exist and each fails when its check is removed (codec and nullable re-checked by the reviewer) |
 | On a model without relations, negative type tests for an unknown key, a wrong plain value and a column of another codec, each failing when the change to `MutationUpdateInput` is reverted | met in round 2 (all three, and the `() => 5` test, fail with the fix reverted) |
-| No existing type test changes, other than the four port-test lines | met as no existing test is changed or removed: against `67eb156f31627` the only other existing type-test file touched is slice 4's `update-all-callback.types.test-d.ts`, with 9 added lines (one import, one declaration, one new `describe`) and no line removed. The row's text does not say additions are allowed; see round 9 "For the orchestrator" |
+| No existing type test is changed or removed, other than the four port-test lines; tests may be added (reworded 2026-12-03) | met: against `main` `67eb156f31627`, slice 4's `update-all-callback.types.test-d.ts` has only added lines (9, none removed), and the three port files have their 4 lines |
 | The integration files that cover the change pass locally on the final commit (amended 2026-12-02) | met at `1cd7615804c7e` on `c65be4d0ca6a5`: `wip/integration-r4.log` (13:53, after the last commit at 13:46) runs the 12 files the amended condition names, 167 passed, exit 0. The live-test package also passes on both servers (`wip/live-r4.log`: 186 passed, 1 skipped). |
 | At most 1,000 changed hand-written lines (against `7203ec41c55a4`, after the rebases against `origin/main`) | met: 788 at `3e69e2d99b2a0` against `main` `67eb156f31627` (764 insertions, 24 deletions, without `projects/`, `api.txt` and `api-breaks.json`); 833 with the break records |
 
@@ -100,7 +100,7 @@ Maintained by the reviewer. The orchestrator writes only "Subagent IDs" and "Orc
 
 ### F6 — low — no test pins that a list field still takes a list expression
 
-**Status: open (round 9).**
+**Status: closed in round 10** by `44724d63ab777`.
 
 - **Where:** `packages/3-extensions/sql-orm-client/src/types.ts`, `ScalarUpdateValues` (the conditional on `ModelFieldDef` added in `78623fc9107aa`), and `test/update-callback.types.test-d.ts`, test "takes a plain array and another list field for a list field".
 - **What is wrong:** the conditional gives a list field `unknown` and any other field `{ many?: never }`. The spec's edge-case row says "List fields accept what they accepted before". No test fails if the list branch is wrong:
@@ -639,3 +639,19 @@ No test file changed. `origin/main` has moved to `2418f76c2d40d`; comparisons ar
 2. The row "No existing type test changes, other than the four port-test lines" does not say additions are allowed. The nine added lines in slice 4's `update-all-callback.types.test-d.ts` change no existing test, which is the row's intent. To be exact, reword it to "No existing type test is changed or removed, other than the four port-test lines; tests may be added".
 
 **Verdict for the slice at `3e69e2d99b2a0`:** ANOTHER ROUND NEEDED, for F6 (low; one test line, or dropping the conditional). Everything else checked in this round holds.
+
+### Round 10 (F6)
+
+**F6: closed.**
+- `44724d63ab777` adds `tag.update(() => ({ labels: textList }))` to the positive test, now "takes a plain array, another list field and a list expression for a list field". It asserts the call has the object form's type.
+- **Probe:**
+  - I copied `src/types.ts` to the scratchpad and set the list branch of `ScalarUpdateValues`' conditional to `{ many?: never }`.
+  - With that change, `pnpm test test/update-callback.types.test-d.ts` fails exactly that test (line 187); the other 18 pass.
+  - With the file restored from the copy, all 19 pass with no type errors, and `git status` is clean apart from this record.
+- The test is an addition to this slice's own type test file and does not change slice 4's file.
+
+**Since round 9.** The spec's "Types" paragraph now says `ScalarUpdateValues` keeps its name and parameters and gains the list check, which resolves round 9's "for the orchestrator" item 1. The type-test done condition is reworded as round 9 suggested, and the scoreboard row follows it. At the pull request head `5a6b7481441a9` the coordinator reports all 26 CI checks passing, including `API compatibility` with no record needed for `ScalarUpdateValues`.
+
+**Findings.** F1 to F6 are closed; none is open.
+
+**Verdict for the slice at `5a6b7481441a9`:** SATISFIED.
