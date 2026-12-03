@@ -23,9 +23,9 @@ Maintained by the reviewer. The orchestrator writes only "Subagent IDs" and "Orc
 | On MySQL, a key column set by an expression is refused with `ORM.CAPABILITY_MISSING` before any statement | met in dispatch 2 (MySQL and MariaDB, `orm-writes.ts`) |
 | Negative type test for each listed rejection | met: all seven exist and each fails when its check is removed (codec and nullable re-checked by the reviewer) |
 | On a model without relations, negative type tests for an unknown key, a wrong plain value and a column of another codec, each failing when the change to `MutationUpdateInput` is reverted | met in round 2 (all three, and the `() => 5` test, fail with the fix reverted) |
-| No existing type test changes, other than the four port-test lines | met: re-checked in round 7 against `c65be4d0ca6a5`; `git diff --stat c65be4d0ca6a5 HEAD -- '*.test-d.ts' 'test/integration/test/ports'` lists only the new `update-callback.types.test-d.ts` and the three port files (4 lines) |
+| No existing type test changes, other than the four port-test lines | met as no existing test is changed or removed: against `67eb156f31627` the only other existing type-test file touched is slice 4's `update-all-callback.types.test-d.ts`, with 9 added lines (one import, one declaration, one new `describe`) and no line removed. The row's text does not say additions are allowed; see round 9 "For the orchestrator" |
 | The integration files that cover the change pass locally on the final commit (amended 2026-12-02) | met at `1cd7615804c7e` on `c65be4d0ca6a5`: `wip/integration-r4.log` (13:53, after the last commit at 13:46) runs the 12 files the amended condition names, 167 passed, exit 0. The live-test package also passes on both servers (`wip/live-r4.log`: 186 passed, 1 skipped). |
-| At most 1,000 changed hand-written lines (against `7203ec41c55a4`, after the rebases against `origin/main`) | met: 730 at `be7c16405f920` against the merge base `c65be4d0ca6a5` (711 insertions, 19 deletions, without `projects/` and `api.txt`) |
+| At most 1,000 changed hand-written lines (against `7203ec41c55a4`, after the rebases against `origin/main`) | met: 788 at `3e69e2d99b2a0` against `main` `67eb156f31627` (764 insertions, 24 deletions, without `projects/`, `api.txt` and `api-breaks.json`); 833 with the break records |
 
 ## Findings log
 
@@ -97,6 +97,17 @@ Maintained by the reviewer. The orchestrator writes only "Subagent IDs" and "Orc
   - `const held = { body: 'x', nope: 1 }; comments.where({ id: 1 }).update(held)` compiles;
   - `const held = { nope: 1 }; …update(held)` is refused (TS2345).
 - **Change wanted:** in both sentences of both copies, say "with no field of the model" (or "whose keys are none of the model's fields") instead of "with a key that is not a field".
+
+### F6 — low — no test pins that a list field still takes a list expression
+
+**Status: open (round 9).**
+
+- **Where:** `packages/3-extensions/sql-orm-client/src/types.ts`, `ScalarUpdateValues` (the conditional on `ModelFieldDef` added in `78623fc9107aa`), and `test/update-callback.types.test-d.ts`, test "takes a plain array and another list field for a list field".
+- **What is wrong:** the conditional gives a list field `unknown` and any other field `{ many?: never }`. The spec's edge-case row says "List fields accept what they accepted before". No test fails if the list branch is wrong:
+  - The positive test returns `['a']` (the plain-value branch) and `t.labels` (an accessor field, whose `returnType` has no `many`). Both pass `{ many?: never }` too.
+- **Evidence:** scratch edit, file restored from a copy (`git status` clean afterwards). The conditional was made `{ many?: never }` for both branches; `pnpm test test/update-callback.types.test-d.ts test/update-all-callback.types.test-d.ts` then passes all 45 tests.
+  - A scratch type test (deleted) shows the branch works today: on the soft-delete `Tag`, `update(() => ({ labels: textList }))` and `update(() => ({ notes: textList }))` compile (`notes` has nullable elements); `update(() => ({ name: textList }))` is refused.
+- **Change wanted:** add `labels: textList` (or `notes: textList`) to the positive test, or one test of its own, so that the list branch is pinned. Alternatively, drop the conditional and refuse `many: true` for every field, and change the spec row; the implementer's own reading is that nothing in an ORM callback can produce a list expression.
 
 ## Round notes
 
@@ -573,3 +584,58 @@ No test file changed. `origin/main` has moved to `2418f76c2d40d`; comparisons ar
 - The other rows are unchanged from round 7.
 
 **Verdict for the slice at `be7c16405f920`:** SATISFIED. No findings.
+
+### Round 9 (list expression check, merge of `main` at rc.28)
+
+**Scope.**
+- `78623fc9107aa`: `ScalarUpdateValues`, the two type test files.
+- `752b61e159edd`: README, both fragment copies.
+- `412234ac46847`: `api.txt`.
+- `741b87008313a`: the merge of `main` `67eb156f31627`.
+- `b85e1b131ea22`: the break records.
+- `3e69e2d99b2a0`: spec.
+
+`origin/main` is `67eb156f31627`.
+
+**1. The check.**
+- The expression alternative of a field gains `& ([ModelFieldDef<…>] extends [{ readonly many: { readonly elementNullable: boolean } }] ? unknown : { many?: never })`.
+- **What carries a `many` property today.** I searched the ORM client, the SQL lanes and the target and extension sources:
+  - `many: true` in `sql-builder`'s `raw-query.ts:143` (the query builder's list `returns`) and `table-proxy.ts:108` (a list column of the query builder);
+  - `many?: true` in the contract-free `table.ts`.
+- **What does not.**
+  - The ORM's `OrmRawSqlBuilder.returns` (`types.ts:810-816`) has no `many`.
+  - `ScalarModelAccessor` fields have no `many`.
+  - slice 1's `Condition` has `many?: never`, and `FunctionCondition` has none.
+  - No query operation of the targets or extensions returns `many: true`.
+  - Nothing types `many: false` or `many: boolean`.
+- So the change refuses only an expression typed `many: true`. An `fns` result, `fns.raw(…).returns(…)`, an accessor field, a condition and an operation through `fns` keep compiling; the two existing callback type test files pass.
+- **The conditional.**
+  - It reads the field's own definition through `FieldsOf<…, NsId>`, so a field in a non-default namespace is read in its own namespace.
+  - A fixture list field is `many: { elementNullable: false }` or `{ elementNullable: true }`; both take the list branch. Probed on the soft-delete `Tag`: `labels` and `notes` (nullable elements) take a list expression; `name` refuses it.
+  - A field without `many`, or with `many: false`, takes `{ many?: never }`.
+  - A loosely typed fixture (`any`) takes the list branch, which leaves it as loose as before.
+- The check is right. Its list branch is not pinned by a test (F6).
+
+**2. The new tests.**
+- With the conditional made `unknown` in a scratch edit (restored), exactly the two new negative tests fail ("refuses a list expression for a scalar field" in each file), and nothing else.
+- `update-all-callback.types.test-d.ts` changes by additions only against `main`: 9 added lines, 0 removed.
+- The positive test passes with the list branch removed (F6).
+
+**3. Text.**
+- **README:** the new line in "These are type errors", "an expression whose type marks it as a list (`many: true`) for a field that is not a list", is true for all three methods. It agrees with the "These are not checked" bullet: that bullet is about `.returns(...)`, which declares no `many`, so an `fns.raw` is still not checked for list-ness.
+- **Upgrade change `orm-update-callback-list-expression-for-scalar-field`, both copies identical:**
+  - It is report-and-ask with no edit and no detection pattern, so an agent cannot change what a call writes.
+  - "released in `8.0.0-rc.26`" is true: slice 4's commit `af32d5340aa48` is an ancestor of `v8.0.0-rc.26`.
+  - "the database refused the `UPDATE` it sent" holds for a list SQL value into a scalar column on Postgres. On the other targets there are no list columns.
+
+**4. The merge and the records.**
+- **`orm-extension-supabase/api-breaks.json` at HEAD:** `main`'s 25 records in `main`'s order, identical, followed by two added records (`SupabaseDb`, `SupabaseSchemasDb`, `type`, `break`, `8.0.0-rc.28`).
+- **`orm-family-sql/api-breaks.json`:** `main`'s 562 records unchanged, plus three added (`Collection` type, `Collection` value, `orm` value, all `break`, `8.0.0-rc.28`).
+- `git diff 67eb156f31627 HEAD -- 'packages/9-public/**/api-breaks.json'` adds exactly five `"lastRelease": "8.0.0-rc.28"` lines and removes none. The root version is `8.0.0-rc.28`.
+- Whether the fingerprints match is for CI's `API compatibility` job; `api:check` passes per the implementer.
+
+**For the orchestrator.**
+1. The spec's "Types" section still says "`ScalarUpdateValues` and `ExactUpdateValues` are not changed, because slices 6 and 7 build on them in parallel". Since `78623fc9107aa`, `ScalarUpdateValues` is changed: the "API changes" line and the edge-case row say so. The sentence contradicts them. Slices 6 and 7 should know about the new `many?: never` before they rebase.
+2. The row "No existing type test changes, other than the four port-test lines" does not say additions are allowed. The nine added lines in slice 4's `update-all-callback.types.test-d.ts` change no existing test, which is the row's intent. To be exact, reword it to "No existing type test is changed or removed, other than the four port-test lines; tests may be added".
+
+**Verdict for the slice at `3e69e2d99b2a0`:** ANOTHER ROUND NEEDED, for F6 (low; one test line, or dropping the conditional). Everything else checked in this round holds.
