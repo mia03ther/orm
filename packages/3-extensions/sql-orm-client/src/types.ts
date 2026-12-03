@@ -1900,11 +1900,17 @@ export type ScalarUpdateValues<
   {
     [K in keyof FieldsOf<TContract, ModelName, NsId> & string]?:
       | FieldInputJsType<TContract, ModelName, K, NsId>
-      | Expression<{
-          codecId: FieldCodecId<TContract, ModelName, K, NsId>;
-          nullable: FieldNullable<TContract, ModelName, K, NsId> extends true ? boolean : false;
-          input?: FieldInputJsType<TContract, ModelName, K, NsId>;
-        }>;
+      | Expression<
+          {
+            codecId: FieldCodecId<TContract, ModelName, K, NsId>;
+            nullable: FieldNullable<TContract, ModelName, K, NsId> extends true ? boolean : false;
+            input?: FieldInputJsType<TContract, ModelName, K, NsId>;
+          } & ([ModelFieldDef<TContract, ModelName, K, NsId>] extends [
+            { readonly many: { readonly elementNullable: boolean } },
+          ]
+            ? unknown
+            : { many?: never })
+        >;
   } & WithoutDiscriminator<TContract, ModelName, NsId>
 >;
 

@@ -3,10 +3,12 @@ import type {
   ExtractCodecTypes,
   TypeMapsPhantomKey,
 } from '@internal/sql-contract/types';
+import type { Expression } from '@internal/sql-relational-core/expression';
 import { describe, expectTypeOf, test } from 'vitest';
 import type { Collection } from '../src/collection';
 import type { Filtered, MutationUpdateInput } from '../src/exports/index';
 import type { ModelCallbackTools, VariantAwareModelAccessor } from '../src/types';
+import type { Contract as SoftDeleteContract } from './fixtures/soft-delete/generated/contract';
 import type { TestContract } from './helpers';
 
 type TwoEnumsContract = ContractWithTypeMaps<
@@ -31,6 +33,8 @@ declare const posts: Collection<TestContract, 'Post'>;
 declare const users: Collection<TestContract, 'User'>;
 declare const twoEnums: Collection<TwoEnumsContract, 'User'>;
 declare const comments: Collection<TestContract, 'Comment'>;
+declare const tags: Collection<SoftDeleteContract, 'Tag'>;
+declare const textList: Expression<{ codecId: 'pg/text@1'; nullable: false; many: true }>;
 
 const matching = posts.where({ id: 1 });
 const objectForm = matching.update({ title: 'Draft' });
@@ -171,5 +175,19 @@ describe('update with a callback on a model without relations', () => {
   test('refuses a callback that returns no object', () => {
     // @ts-expect-error the callback returns a number
     comment.update(() => 5);
+  });
+});
+
+describe('update with a callback and list expressions', () => {
+  test('refuses a list expression for a scalar field', () => {
+    // @ts-expect-error title is not a list field
+    matching.update(() => ({ title: textList }));
+  });
+
+  test('takes a plain array and another list field for a list field', () => {
+    const tag = tags.where({ id: 1 });
+    expectTypeOf(tag.update((t) => ({ labels: ['a'], notes: t.labels }))).toEqualTypeOf(
+      tag.update({ labels: ['a'] }),
+    );
   });
 });
