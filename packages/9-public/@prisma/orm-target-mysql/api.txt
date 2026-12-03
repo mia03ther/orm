@@ -938,7 +938,7 @@
 (not exported) type OptionalArgType<T, Ctx extends AttributeCtx, Type extends object = ArgType<T, Ctx>, HasDefault extends boolean = boolean> = Type & OptionalArgumentMarks<T, HasDefault>
 (not exported) type PrecisionParams = typeof mysqlDatetimeParams.infer
 (not exported) type PslSymbol = NonExhaustive<BlockSymbol | CompositeTypeSymbol | FieldSymbol | MixinSymbol | ModelSymbol | NamedTypeSymbol | NamespaceSymbol, 'kind'>
-(not exported) type QuotientCodecId<CodecId extends string> = CodecId extends 'mysql/double@1' ? 'mysql/double@1' : 'mysql/decimal@1'
+(not exported) type QuotientCodecIds = { readonly [K in 'mysql/decimal@1' | 'mysql/double@1' | IntegerCodecId]: K extends 'mysql/double@1' ? 'mysql/double@1' : 'mysql/decimal@1'; }
 (not exported) type ReadLiteralDefault = (tableName: string, columnName: string, rawDefault: string, body: Uint8Array | string) => Promise<Pick<SqlColumnIRInput, 'defaultUnreadable' | 'defaultValue' | 'resolvedDefault'>>
 (not exported) type Resolution = ScopeResolution | { readonly kind: 'attribute'; readonly symbol: AttributeSymbol; } | { readonly kind: 'constant'; readonly symbol: ConstantSymbol; } | { readonly kind: 'crossSpace'; } | { readonly kind: 'field'; readonly symbol: FieldSymbol; } | { readonly kind: 'function'; readonly symbol: FunctionSymbol; } | { readonly kind: 'parameter'; readonly symbol: ParameterSymbol; } | { readonly kind: 'unresolved'; readonly name: string; }
 (not exported) type Resolve<T> = { readonly [K in keyof T]: { readonly [P in keyof T[K]]: T[K][P]; }; }
@@ -1378,11 +1378,9 @@
 ./target/migration: interface MysqlMigrationTarget, readonly required property targetId: TargetId
 ./target/migration: interface MysqlMigrationTarget<TargetId extends string>
 ./target/migration: type MysqlPlanResult<TargetId extends string = 'mysql'> = SqlPlannerFailureResult | { readonly kind: 'success'; readonly plan: TypeScriptRenderableMysqlMigration<TargetId>; readonly appliedStatements: readonly []; readonly dataLoss: readonly MigrationDataLoss[]; readonly accessChanges: readonly MigrationAccessChange[]; readonly temporaryValues: readonly MigrationTemporaryValue[]; }
-./target/operation-types: interface MysqlDivide, readonly required property method: NumericMethod<this['codecId'], this['nullable'], CT, QuotientCodecId<this['codecId']>>
-./target/operation-types: interface MysqlDivide<CT extends CodecTypesBase> extends OperationMethod
 ./target/operation-types: interface QueryOperationTypesForCodecs extends QueryOperationTypesFunction
 ./target/operation-types: interface QueryOperationTypesForCodecs, readonly required property queryOperationTypes: QueryOperationTypes<this['codecTypes']>
-./target/operation-types: type QueryOperationTypes<CT extends CodecTypesBase> = SqlQueryOperationTypes<CT, { readonly divide: { readonly impl: OperationImpl<MysqlDivide<CodecValueTypes<CT>>, 'mysql/decimal@1' | 'mysql/double@1' | IntegerCodecId>; readonly fieldMethod?: MysqlDivide<CodecValueTypes<CT>>; }; readonly integerDivide: { readonly impl: OperationImpl<NumericOperation<CodecValueTypes<CT>>, IntegerCodecId>; readonly fieldMethod?: NumericOperation<CodecValueTypes<CT>>; }; }>
+./target/operation-types: type QueryOperationTypes<CT extends CodecTypesBase> = SqlQueryOperationTypes<CT, { readonly divide: NumericOperationEntry<CT, QuotientCodecIds>; readonly integerDivide: NumericOperationEntry<CT, SameCodecIds<IntegerCodecId>>; }>
 ./target/pack: export default = const mysqlTargetDescriptorMeta: typeof mysqlTargetDescriptorMetaBase & { readonly __codecTypes?: CodecTypes; readonly __queryOperationTypes?: QueryOperationTypesForCodecs; readonly __dataTypeArguments?: { readonly 'mysql/int': { readonly argument: number; readonly parameter: number; }; }; }
 ./target/runtime: class MysqlContractSerializer extends SqlContractSerializerBase<Contract<SqlStorage>>
 ./target/runtime: class MysqlContractSerializer, constructor()
@@ -1719,8 +1717,6 @@
 ./target: interface MysqlControlTargetOptions<TargetId extends string>
 ./target: interface MysqlDdlVisitor, required method createTable(node: MysqlCreateTable): R
 ./target: interface MysqlDdlVisitor<R>
-./target: interface MysqlDivide, readonly required property method: NumericMethod<this['codecId'], this['nullable'], CT, QuotientCodecId<this['codecId']>>
-./target: interface MysqlDivide<CT extends CodecTypesBase> extends OperationMethod
 ./target: interface MysqlMigrationDestinationInfo
 ./target: interface MysqlMigrationDestinationInfo, readonly optional property profileHash?: string
 ./target: interface MysqlMigrationDestinationInfo, readonly required property storageHash: string
@@ -1749,4 +1745,4 @@
 ./target: type MysqlRuntimeTargetDescriptor<TargetId extends string = 'mysql'> = SqlRuntimeTargetDescriptor<TargetId, MysqlRuntimeTargetInstance<TargetId>> & { readonly displayName: string; }
 ./target: type MysqlRuntimeTargetMeta<TargetId extends string> = Omit<MysqlRuntimeTargetDescriptor<TargetId>, 'codecs' | 'create'>
 ./target: type MysqlSqlToken = MysqlPlaceholderToken | { readonly kind: 'comment' | 'quoted' | 'symbol' | 'whitespace' | 'word'; readonly text: string; }
-./target: type QueryOperationTypes<CT extends CodecTypesBase> = SqlQueryOperationTypes<CT, { readonly divide: { readonly impl: OperationImpl<MysqlDivide<CodecValueTypes<CT>>, 'mysql/decimal@1' | 'mysql/double@1' | IntegerCodecId>; readonly fieldMethod?: MysqlDivide<CodecValueTypes<CT>>; }; readonly integerDivide: { readonly impl: OperationImpl<NumericOperation<CodecValueTypes<CT>>, IntegerCodecId>; readonly fieldMethod?: NumericOperation<CodecValueTypes<CT>>; }; }>
+./target: type QueryOperationTypes<CT extends CodecTypesBase> = SqlQueryOperationTypes<CT, { readonly divide: NumericOperationEntry<CT, QuotientCodecIds>; readonly integerDivide: NumericOperationEntry<CT, SameCodecIds<IntegerCodecId>>; }>
