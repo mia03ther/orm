@@ -184,9 +184,12 @@ describe('update with a callback and list expressions', () => {
     matching.update(() => ({ title: textList }));
   });
 
-  test('takes a plain array and another list field for a list field', () => {
+  test('takes a plain array, another list field and a list expression for a list field', () => {
     const tag = tags.where({ id: 1 });
     expectTypeOf(tag.update((t) => ({ labels: ['a'], notes: t.labels }))).toEqualTypeOf(
+      tag.update({ labels: ['a'] }),
+    );
+    expectTypeOf(tag.update(() => ({ labels: textList }))).toEqualTypeOf(
       tag.update({ labels: ['a'] }),
     );
   });
